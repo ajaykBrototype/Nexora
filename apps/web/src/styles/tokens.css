@@ -1,0 +1,20 @@
+:root {
+  --color-canvas: #0b0f17;
+  --color-canvas-deep: #070a10;
+  --color-canvas-card: #111726;
+  --color-canvas-subtle: #0d121f;
+
+  --color-accent-emerald: #00F5A0;
+  --color-accent-cyan: #00D2FF;
+
+  --color-border-subtle: #1f293d;
+  --color-border-muted: #1e293b;
+
+  --color-text-primary: #FFFFFF;
+  --color-text-secondary: #94A3B8;
+  --color-text-muted: #64748B;
+
+  --color-error: #ef4444;
+  --color-warning: #f59e0b;
+  --color-success: #10b981;
+}

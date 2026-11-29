@@ -8,6 +8,7 @@ import { AuthService } from './auth.service.js';
 import { EmailModule } from '../email/email.module.js';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
 import { SessionService } from './sessions/session.service.js';
+import { PasswordResetService } from './password-reset/password-reset.service.js';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { SessionService } from './sessions/session.service.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, SessionService],
+  providers: [AuthService, JwtStrategy, SessionService, PasswordResetService],
+  exports: [PasswordResetService],
 })
 export class AuthModule {}

@@ -25,9 +25,28 @@ model User {
   updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
   emailVerifications EmailVerification[]
   sessions AuthSession[]
+  passwordResets PasswordReset[]
 
 
   @@map("users")
+}
+
+model PasswordReset {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  codeHash       String    @map("code_hash") @db.VarChar(255)
+  resetTokenHash String?   @unique @map("reset_token_hash") @db.VarChar(255)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  tokenExpiresAt DateTime? @map("token_expires_at") @db.Timestamptz(3)
+  consumedAt     DateTime? @map("consumed_at") @db.Timestamptz(3)
+  attempts       Int       @default(0)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_resets")
 }
 
 model EmailVerification {

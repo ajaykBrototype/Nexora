@@ -184,4 +184,34 @@ async revokeSession(sessionId: string) {
   };
 }
 
+async revokeAllUserSessions(userId: string) {
+  const now = new Date();
+
+  await this.prisma.$transaction([
+    this.prisma.authSession.updateMany({
+      where: {
+        userId,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: now,
+      },
+    }),
+
+    this.prisma.refreshToken.updateMany({
+      where: {
+        session: { userId },
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: now,
+      },
+    }),
+  ]);
+
+  return {
+    message: 'All user sessions revoked successfully',
+  };
+}
+
 }
