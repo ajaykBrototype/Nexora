@@ -5,6 +5,7 @@ import {
   InternalServerErrorException,
   NotFoundException,
   UnauthorizedException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
@@ -13,12 +14,17 @@ import { randomInt, createHash , timingSafeEqual} from 'node:crypto';
 import { PrismaService } from '../../database/prisma.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { EmailService } from '../email/email.service.js';
+import { JwtService } from '@nestjs/jwt';
+import { LoginDto } from './dto/login.dto.js';
+import { SessionService } from './sessions/session.service.js';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly emailService: EmailService,
+    private readonly jwtService: JwtService,
+    private readonly sessionService: SessionService,
   ) {}
 
 
@@ -249,6 +255,88 @@ async resendOtp(email: string) {
   return {
     message: 'If the account is eligible, a verification email will be sent.',
   };
+}
+
+
+async login(loginDto: LoginDto) {
+  const { email, password } = loginDto;
+
+  const user = await this.prisma.user.findUnique({
+    where: { email },
+  });
+
+  if (!user) {
+    throw new UnauthorizedException('Invalid email or password');
+  }
+
+  if (!user.isVerified) {
+    throw new ForbiddenException('Please verify your email before logging in');
+  }
+
+  if (!user.isActive) {
+    throw new ForbiddenException('Your account is inactive');
+  }
+
+  const isPasswordValid = await argon2.verify(
+    user.passwordHash,
+    password,
+  );
+
+  if (!isPasswordValid) {
+    throw new UnauthorizedException('Invalid email or password');
+  }
+
+  // Create a database session and refresh token
+  const { session, refreshToken } =
+    await this.sessionService.createSession(user.id);
+
+  // Generate access token linked to this session
+  const accessToken = await this.jwtService.signAsync({
+    sub: user.id,
+    email: user.email,
+    accountType: user.accountType,
+    sessionId: session.id,
+  });
+
+  return {
+    message: 'Login successful',
+    accessToken,
+    refreshToken,
+    user: {
+      id: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      accountType: user.accountType,
+    },
+  };
+}
+
+
+async refreshAccessToken(rawRefreshToken: string) {
+  const {
+    sessionId,
+    user,
+    refreshToken,
+  } = await this.sessionService.rotateRefreshToken(rawRefreshToken);
+
+  const accessToken = await this.jwtService.signAsync({
+    sub: user.id,
+    email: user.email,
+    accountType: user.accountType,
+    sessionId,
+  });
+
+  return {
+    message: 'Token refreshed successfully',
+    accessToken,
+    refreshToken,
+  };
+}
+
+
+async logout(sessionId: string) {
+  return this.sessionService.revokeSession(sessionId);
 }
 
 
