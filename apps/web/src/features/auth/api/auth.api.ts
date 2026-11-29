@@ -83,4 +83,13 @@ export const authApi = {
     );
     return data;
   },
+
+  // Backend Feature: Google OAuth Ticket Exchange
+  exchangeGoogleLogin: async (code: string): Promise<LoginResponse> => {
+    const { data } = await apiClient.post<LoginResponse>(
+      '/auth/google/exchange',
+      { code },
+    );
+    return data;
+  },
 };

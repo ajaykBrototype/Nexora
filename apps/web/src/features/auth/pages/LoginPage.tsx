@@ -6,20 +6,27 @@ import { ArrowRight, Mail, Lock } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Button } from '@/components/ui/Button';
-import { Checkbox } from '@/components/ui/Checkbox';
 import { FormError } from '@/components/ui/FormError';
 import { AuthLayout } from '../components/AuthLayout';
 import { SocialAuthButtons } from '../components/SocialAuthButtons';
 import { loginSchema, type LoginFormData } from '../schemas/auth.schema';
 import { authApi } from '@/features/auth/api/auth.api';
-import { useAppDispatch } from '@/store/hooks';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { setCredentials } from '../authSlice';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
+  const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
   const [apiError, setApiError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // If already authenticated, navigating back to /login redirects immediately to /
+  React.useEffect(() => {
+    if (isAuthenticated) {
+      navigate('/', { replace: true });
+    }
+  }, [isAuthenticated, navigate]);
 
   const {
     register,
@@ -30,7 +37,6 @@ export const LoginPage: React.FC = () => {
     defaultValues: {
       email: '',
       password: '',
-      rememberMe: false,
     },
   });
 
@@ -53,7 +59,8 @@ export const LoginPage: React.FC = () => {
         }),
       );
 
-      navigate('/');
+      // Navigate replacing history entry so browser back button does not return to login
+      navigate('/', { replace: true });
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'response' in err) {
         const axiosErr = err as { response?: { data?: { message?: string } } };
@@ -103,8 +110,11 @@ export const LoginPage: React.FC = () => {
         {/* Social SSO Buttons */}
         <SocialAuthButtons
           mode="login"
-          onGoogleClick={() => alert('SSO with Google is pending OAuth client configuration.')}
-          onGithubClick={() => alert('SSO with GitHub is pending OAuth client configuration.')}
+          onGoogleClick={() => {
+            const apiBase =
+              import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api/v1';
+            window.location.href = `${apiBase}/auth/google`;
+          }}
         />
 
         {/* Divider */}
@@ -140,10 +150,6 @@ export const LoginPage: React.FC = () => {
           />
 
           <div className="flex items-center justify-between text-[11px] pt-0.5">
-            <Checkbox
-              label="Remember 30 days"
-              {...register('rememberMe')}
-            />
             <Link
               to="/forgot-password"
               className="text-[#00F5A0] hover:text-[#00df90] hover:underline font-medium"
@@ -170,7 +176,7 @@ export const LoginPage: React.FC = () => {
             to="/register"
             className="text-[#00F5A0] hover:text-[#00df90] font-semibold hover:underline"
           >
-            Apply for Access / Register
+            Register
           </Link>
         </div>
 

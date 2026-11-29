@@ -13,12 +13,21 @@ import { SocialAuthButtons } from '../components/SocialAuthButtons';
 import { PasswordStrengthBar } from '../components/PasswordStrengthBar';
 import { registerSchema, type RegisterFormData } from '../schemas/auth.schema';
 import { AccountType } from '../types/auth.types';
+import { useAppSelector } from '@/store/hooks';
 import { authApi } from '@/features/auth/api/auth.api';
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
+  const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
   const [apiError, setApiError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // If already authenticated, navigating back to /register redirects to /
+  React.useEffect(() => {
+    if (isAuthenticated) {
+      navigate('/', { replace: true });
+    }
+  }, [isAuthenticated, navigate]);
 
   const {
     register,
@@ -96,7 +105,11 @@ export const RegisterPage: React.FC = () => {
         {/* Social SSO Button */}
         <SocialAuthButtons
           mode="register"
-          onGoogleClick={() => alert('Google Sign-up pending OAuth client setup.')}
+          onGoogleClick={() => {
+            const apiBase =
+              import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api/v1';
+            window.location.href = `${apiBase}/auth/google`;
+          }}
         />
 
         {/* Divider */}

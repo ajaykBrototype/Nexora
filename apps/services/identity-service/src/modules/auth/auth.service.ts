@@ -10,13 +10,14 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
-import { randomInt, createHash , timingSafeEqual} from 'node:crypto';
+import { randomInt, createHash , randomBytes, timingSafeEqual} from 'node:crypto';
 import { PrismaService } from '../../database/prisma.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { EmailService } from '../email/email.service.js';
 import { JwtService } from '@nestjs/jwt';
 import { LoginDto } from './dto/login.dto.js';
 import { SessionService } from './sessions/session.service.js';
+import { GoogleUser } from './strategies/google.strategy.js';
 
 @Injectable()
 export class AuthService {
@@ -277,6 +278,10 @@ async login(loginDto: LoginDto) {
     throw new ForbiddenException('Your account is inactive');
   }
 
+  if (!user.passwordHash) {
+  throw new UnauthorizedException('Invalid email or password');
+}
+
   const isPasswordValid = await argon2.verify(
     user.passwordHash,
     password,
@@ -312,6 +317,160 @@ async login(loginDto: LoginDto) {
   };
 }
 
+
+
+async googleLogin(googleUser: GoogleUser) {
+  const user = await this.prisma.$transaction(async (tx) => {
+    // 1. Check whether this Google account is already linked.
+    const existingOAuthAccount = await tx.oAuthAccount.findUnique({
+      where: {
+        provider_providerAccountId: {
+          provider: 'GOOGLE',
+          providerAccountId: googleUser.googleId,
+        },
+      },
+      include: { user: true },
+    });
+
+    if (existingOAuthAccount) {
+      return existingOAuthAccount.user;
+    }
+
+    const existingUser = await tx.user.findUnique({
+      where: { email: googleUser.email },
+    });
+
+    if (existingUser) {
+      if (!existingUser.isActive) {
+        throw new ForbiddenException('Your account is inactive');
+      }
+
+      throw new ConflictException(
+        'An account with this email already exists. Log in using your existing method first.',
+      );
+    }
+
+    // 3. Create a new Google-authenticated candidate account.
+    return tx.user.create({
+      data: {
+        email: googleUser.email,
+        firstName: googleUser.firstName || 'User',
+        lastName: googleUser.lastName || '',
+        passwordHash: null,
+        accountType: 'CANDIDATE',
+        isVerified: true,
+        oauthAccounts: {
+          create: {
+            provider: 'GOOGLE',
+            providerAccountId: googleUser.googleId,
+            email: googleUser.email,
+          },
+        },
+      },
+    });
+  });
+
+  if (!user.isActive || !user.isVerified) {
+    throw new ForbiddenException('Account is inactive or unverified');
+  }
+
+  // Return the user only. Session and tokens are created
+  // later when the temporary OAuth ticket is exchanged.
+  return {
+    message: 'Google account authenticated successfully',
+    user: {
+      id: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      accountType: user.accountType,
+    },
+  };
+}
+
+
+async createOAuthLoginTicket(userId: string) {
+  // Generate a cryptographically secure authorization code.
+  const code = randomBytes(32).toString('base64url');
+
+  // Store only the SHA-256 hash in the database.
+  const codeHash = this.hashOtp(code);
+
+  // Ticket expires after 60 seconds.
+  const expiresAt = new Date(Date.now() + 60 * 1000);
+
+  await this.prisma.oAuthLoginTicket.create({
+    data: {
+      codeHash,
+      userId,
+      expiresAt,
+    },
+  });
+
+  // Return the raw code only once.
+  return code;
+}
+
+async exchangeOAuthLoginTicket(code: string) {
+  if (!code || code.length > 100) {
+    throw new UnauthorizedException('Invalid or expired login code');
+  }
+
+  const codeHash = this.hashOtp(code);
+  const now = new Date();
+
+  // Find the ticket and its associated user.
+  const ticket = await this.prisma.oAuthLoginTicket.findUnique({
+    where: { codeHash },
+    include: { user: true },
+  });
+
+  if (!ticket || ticket.usedAt || ticket.expiresAt <= now) {
+    throw new UnauthorizedException('Invalid or expired login code');
+  }
+
+  if (!ticket.user.isActive || !ticket.user.isVerified) {
+    throw new ForbiddenException('Account is inactive or unverified');
+  }
+
+  // Atomically consume the ticket to prevent reuse.
+  const consumed = await this.prisma.oAuthLoginTicket.updateMany({
+    where: {
+      id: ticket.id,
+      usedAt: null,
+      expiresAt: { gt: now },
+    },
+    data: { usedAt: now },
+  });
+
+  if (consumed.count !== 1) {
+    throw new UnauthorizedException('Invalid or expired login code');
+  }
+
+  // Create a normal Nexora session.
+  const { session, refreshToken } =
+    await this.sessionService.createSession(ticket.user.id);
+
+  const accessToken = await this.jwtService.signAsync({
+    sub: ticket.user.id,
+    email: ticket.user.email,
+    accountType: ticket.user.accountType,
+    sessionId: session.id,
+  });
+
+  return {
+    message: 'Google login successful',
+    accessToken,
+    refreshToken,
+    user: {
+      id: ticket.user.id,
+      firstName: ticket.user.firstName,
+      lastName: ticket.user.lastName,
+      email: ticket.user.email,
+      accountType: ticket.user.accountType,
+    },
+  };
+}
 
 async refreshAccessToken(rawRefreshToken: string) {
   const {

@@ -1,0 +1,151 @@
+import type { JobCategory, PartnerCompany, JobOpening, Testimonial } from '../types/landing.types';
+
+export const POPULAR_CATEGORIES: JobCategory[] = [
+  {
+    id: 'ai-ml',
+    title: 'AI & Machine Learning',
+    openings: 1420,
+    salaryRange: '$180k - $320k',
+    iconName: 'Cpu',
+    isHot: true,
+  },
+  {
+    id: 'distributed-systems',
+    title: 'Distributed Systems',
+    openings: 890,
+    salaryRange: '$170k - $290k',
+    iconName: 'Server',
+    isHot: true,
+  },
+  {
+    id: 'fullstack-eng',
+    title: 'Staff Full-Stack',
+    openings: 1150,
+    salaryRange: '$160k - $260k',
+    iconName: 'Layers',
+  },
+  {
+    id: 'cloud-infra',
+    title: 'Cloud & Infrastructure',
+    openings: 740,
+    salaryRange: '$175k - $285k',
+    iconName: 'Cloud',
+  },
+  {
+    id: 'security-eng',
+    title: 'Security & AppSec',
+    openings: 430,
+    salaryRange: '$190k - $310k',
+    iconName: 'Shield',
+  },
+];
+
+export const PARTNER_COMPANIES: PartnerCompany[] = [
+  {
+    id: 'stripe',
+    name: 'Stripe',
+    tagline: 'Financial infrastructure for the internet',
+    logoLetter: 'S',
+    logoBg: 'bg-[#635BFF]',
+    openRoles: 42,
+    featuredRole: 'Staff Infrastructure Engineer',
+    rating: '4.9',
+  },
+  {
+    id: 'linear',
+    name: 'Linear',
+    tagline: 'Issue tracking built for high-performance teams',
+    logoLetter: 'L',
+    logoBg: 'bg-[#5E6AD2]',
+    openRoles: 18,
+    featuredRole: 'Senior Frontend Systems',
+    rating: '5.0',
+  },
+  {
+    id: 'datadog',
+    name: 'Datadog',
+    tagline: 'Cloud-scale observability & security analytics',
+    logoLetter: 'D',
+    logoBg: 'bg-[#7742B2]',
+    openRoles: 65,
+    featuredRole: 'Principal Reliability Architect',
+    rating: '4.8',
+  },
+  {
+    id: 'figma',
+    name: 'Figma',
+    tagline: 'Collaborative interface design & prototyping',
+    logoLetter: 'F',
+    logoBg: 'bg-[#F24E1E]',
+    openRoles: 29,
+    featuredRole: 'C++ Graphics Engine Lead',
+    rating: '4.9',
+  },
+];
+
+export const VERIFIED_OPENINGS: JobOpening[] = [
+  {
+    id: '1',
+    title: 'Staff Distributed Systems Architect',
+    company: 'Stripe',
+    logoLetter: 'S',
+    logoBg: 'bg-[#635BFF]',
+    location: 'Remote (US/EU)',
+    type: 'Full-time',
+    salary: '$240k - $320k + Equity',
+    tags: ['Distributed Systems', 'Rust', 'Raft', 'High-Throughput'],
+    isVerified: true,
+    postedAt: '2h ago',
+  },
+  {
+    id: '2',
+    title: 'Principal Machine Learning Engineer',
+    company: 'Anthropic Labs',
+    logoLetter: 'A',
+    logoBg: 'bg-[#D97706]',
+    location: 'San Francisco, CA (Hybrid)',
+    type: 'Full-time',
+    salary: '$280k - $390k + Equity',
+    tags: ['LLM Alignment', 'PyTorch', 'GPU Kernels', 'Distributed Trn'],
+    isVerified: true,
+    postedAt: '4h ago',
+  },
+  {
+    id: '3',
+    title: 'Lead Cloud Infrastructure Architect',
+    company: 'Datadog',
+    logoLetter: 'D',
+    logoBg: 'bg-[#7742B2]',
+    location: 'Remote (Global)',
+    type: 'Full-time',
+    salary: '$210k - $290k + Equity',
+    tags: ['Kubernetes', 'Go', 'eBPF', 'Terraform'],
+    isVerified: true,
+    postedAt: '1d ago',
+  },
+];
+
+export const TESTIMONIALS: Testimonial[] = [
+  {
+    id: '1',
+    name: 'Elena Rostova',
+    role: 'Staff Infrastructure Engineer (ex-Datadog)',
+    avatarText: 'ER',
+    quote:
+      'Nexora matched me with my Staff role at Stripe in under 10 days. Zero recruiter spam, direct communication with the engineering director, and completely transparent compensation bands.',
+    matchTime: 'Matched in 8 days',
+    company: 'Stripe',
+    rating: 5,
+  },
+  {
+    id: '2',
+    name: 'Marcus Chen',
+    role: 'Principal AI Systems Architect',
+    avatarText: 'MC',
+    quote:
+      'The engineering telemetry signals make legacy job boards look prehistoric. Interviewing directly with VP Engineering teams based on actual repo and RFC analysis saved me weeks of filtering.',
+    matchTime: 'Matched in 6 days',
+    company: 'Anthropic Labs',
+    rating: 5,
+  },
+];

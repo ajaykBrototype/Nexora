@@ -9,6 +9,7 @@ import { EmailModule } from '../email/email.module.js';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
 import { SessionService } from './sessions/session.service.js';
 import { PasswordResetService } from './password-reset/password-reset.service.js';
+import { GoogleStrategy } from './strategies/google.strategy.js';
 
 @Module({
   imports: [
@@ -25,7 +26,7 @@ import { PasswordResetService } from './password-reset/password-reset.service.js
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, SessionService, PasswordResetService],
+  providers: [AuthService, JwtStrategy, SessionService, PasswordResetService, GoogleStrategy],
   exports: [PasswordResetService],
 })
 export class AuthModule {}

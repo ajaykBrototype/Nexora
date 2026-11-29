@@ -9,13 +9,37 @@ export interface AuthState {
   isLoading: boolean;
 }
 
-const initialState: AuthState = {
-  user: null,
-  accessToken: null,
-  refreshToken: null,
-  isAuthenticated: false,
-  isLoading: false,
+const STORAGE_KEY = 'nexora_auth_session';
+
+const getInitialState = (): AuthState => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed.user && parsed.accessToken) {
+        return {
+          user: parsed.user,
+          accessToken: parsed.accessToken,
+          refreshToken: parsed.refreshToken || null,
+          isAuthenticated: true,
+          isLoading: false,
+        };
+      }
+    }
+  } catch {
+    // Ignore storage parse errors
+  }
+
+  return {
+    user: null,
+    accessToken: null,
+    refreshToken: null,
+    isAuthenticated: false,
+    isLoading: false,
+  };
 };
+
+const initialState: AuthState = getInitialState();
 
 export const authSlice = createSlice({
   name: 'auth',
@@ -33,6 +57,19 @@ export const authSlice = createSlice({
       state.accessToken = action.payload.accessToken;
       state.refreshToken = action.payload.refreshToken;
       state.isAuthenticated = true;
+
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            user: action.payload.user,
+            accessToken: action.payload.accessToken,
+            refreshToken: action.payload.refreshToken,
+          }),
+        );
+      } catch {
+        // Storage fail-safe
+      }
     },
     updateAccessToken: (
       state,
@@ -45,6 +82,20 @@ export const authSlice = createSlice({
       if (action.payload.refreshToken) {
         state.refreshToken = action.payload.refreshToken;
       }
+
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          parsed.accessToken = action.payload.accessToken;
+          if (action.payload.refreshToken) {
+            parsed.refreshToken = action.payload.refreshToken;
+          }
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+        }
+      } catch {
+        // Storage fail-safe
+      }
     },
     setLoading: (state, action: PayloadAction<boolean>) => {
       state.isLoading = action.payload;
@@ -54,6 +105,12 @@ export const authSlice = createSlice({
       state.accessToken = null;
       state.refreshToken = null;
       state.isAuthenticated = false;
+
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Storage fail-safe
+      }
     },
   },
 });
