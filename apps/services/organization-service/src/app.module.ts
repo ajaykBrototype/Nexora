@@ -1,8 +1,11 @@
+
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { DatabaseModule } from './database/database.module.js';
+import { AuthModule } from './modules/auth/auth.module.js';
+import { OrganizationModule } from './modules/organization/organization.module.js';
 
 @Module({
   imports: [
@@ -11,6 +14,8 @@ import { DatabaseModule } from './database/database.module.js';
       envFilePath: '.env',
     }),
     DatabaseModule,
+    AuthModule,
+    OrganizationModule,
   ],
   controllers: [AppController],
   providers: [AppService],
