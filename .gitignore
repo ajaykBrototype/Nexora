@@ -49,3 +49,5 @@ temp/
 **/.agents/
 **/.claude/
 **/.windsurf/
+# Temporary Prisma schema backups
+**/prisma/schema.prisma.backup

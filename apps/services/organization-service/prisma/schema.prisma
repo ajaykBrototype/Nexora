@@ -1,0 +1,17 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Temporary placeholder model to verify Prisma connection in Milestone 1
+model OrganizationHealth {
+  id        String   @id @default(uuid()) @db.Uuid
+  status    String   @default("HEALTHY")
+  checkedAt DateTime @default(now()) @map("checked_at") @db.Timestamptz(3)
+
+  @@map("organization_health")
+}
