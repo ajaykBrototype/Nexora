@@ -11,7 +11,10 @@ import {
   ArrowRight,
   Menu,
   X,
+  Building2,
 } from 'lucide-react';
+import { getPostAuthRedirect } from '@/features/auth/utils/authNavigation';
+import { AccountType } from '@/features/auth/types/auth.types';
 
 export const LandingNavbar: React.FC = () => {
   const navigate = useNavigate();
@@ -122,6 +125,20 @@ export const LandingNavbar: React.FC = () => {
                   </div>
 
                   <div className="px-1.5">
+                    {user?.accountType === AccountType.COMPANY && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDropdownOpen(false);
+                          navigate(getPostAuthRedirect(user));
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-[#00D2FF] hover:bg-[#00D2FF]/10 rounded-lg text-left transition-colors mb-1 font-medium"
+                      >
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>Company Workspace →</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => {

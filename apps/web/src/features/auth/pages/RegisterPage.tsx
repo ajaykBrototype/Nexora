@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/Button';
 import { FormError } from '@/components/ui/FormError';
 import { AuthLayout } from '../components/AuthLayout';
 import { RoleSelector } from '../components/RoleSelector';
-import { SocialAuthButtons } from '../components/SocialAuthButtons';
 import { PasswordStrengthBar } from '../components/PasswordStrengthBar';
 import { registerSchema, type RegisterFormData } from '../schemas/auth.schema';
 import { AccountType } from '../types/auth.types';
@@ -47,6 +46,13 @@ export const RegisterPage: React.FC = () => {
   });
 
   const passwordValue = watch('password');
+
+  const handleRoleChange = (role: AccountType) => {
+    if (role === AccountType.COMPANY) {
+      navigate('/company/register');
+      return;
+    }
+  };
 
   const onSubmit = async (data: RegisterFormData) => {
     try {
@@ -98,18 +104,14 @@ export const RegisterPage: React.FC = () => {
           name="accountType"
           control={control}
           render={({ field }) => (
-            <RoleSelector value={field.value} onChange={field.onChange} />
+            <RoleSelector
+              value={field.value}
+              onChange={(role) => {
+                field.onChange(role);
+                handleRoleChange(role);
+              }}
+            />
           )}
-        />
-
-        {/* Social SSO Button */}
-        <SocialAuthButtons
-          mode="register"
-          onGoogleClick={() => {
-            const apiBase =
-              import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api/v1';
-            window.location.href = `${apiBase}/auth/google`;
-          }}
         />
 
         {/* Divider */}

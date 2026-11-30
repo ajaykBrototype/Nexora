@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowRight, Mail, Lock } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { PasswordInput } from '@/components/ui/PasswordInput';
@@ -13,32 +13,43 @@ import { loginSchema, type LoginFormData } from '../schemas/auth.schema';
 import { authApi } from '@/features/auth/api/auth.api';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { setCredentials } from '../authSlice';
+import { getPostAuthRedirect } from '../utils/authNavigation';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useAppDispatch();
-  const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
+  const locationState = location.state as { emailVerified?: boolean; email?: string; redirectTo?: string; from?: string } | undefined;
+  const { isAuthenticated, user } = useAppSelector((state) => state.auth);
   const [apiError, setApiError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // If already authenticated, navigating back to /login redirects immediately to /
+  // If already authenticated, redirect based on user account type and organization status
   React.useEffect(() => {
-    if (isAuthenticated) {
-      navigate('/', { replace: true });
+    if (isAuthenticated && user) {
+      const target = locationState?.redirectTo || locationState?.from || getPostAuthRedirect(user);
+      navigate(target, { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, user, locationState, navigate]);
 
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: '',
+      email: locationState?.email || '',
       password: '',
     },
   });
+
+  React.useEffect(() => {
+    if (locationState?.email) {
+      setValue('email', locationState.email);
+    }
+  }, [locationState?.email, setValue]);
 
   const onSubmit = async (data: LoginFormData) => {
     try {
@@ -59,8 +70,14 @@ export const LoginPage: React.FC = () => {
         }),
       );
 
+      // Calculate target based on user accountType and company organization status
+      const target =
+        locationState?.redirectTo ||
+        locationState?.from ||
+        getPostAuthRedirect(response.user);
+
       // Navigate replacing history entry so browser back button does not return to login
-      navigate('/', { replace: true });
+      navigate(target, { replace: true });
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'response' in err) {
         const axiosErr = err as { response?: { data?: { message?: string } } };

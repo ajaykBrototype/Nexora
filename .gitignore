@@ -51,3 +51,6 @@ temp/
 **/.windsurf/
 # Temporary Prisma schema backups
 **/prisma/schema.prisma.backup
+
+# Private organization documents and uploaded files
+**/storage/private/

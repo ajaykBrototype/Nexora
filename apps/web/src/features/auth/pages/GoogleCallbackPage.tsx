@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { authApi } from '@/features/auth/api/auth.api';
@@ -12,23 +12,26 @@ export const GoogleCallbackPage: React.FC = () => {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const [error, setError] = useState<string | null>(null);
+  const exchangedRef = useRef(false);
 
   useEffect(() => {
     const code = searchParams.get('code');
 
     if (!code) {
       setError('Missing Google authentication code.');
-      setTimeout(() => navigate('/login'), 2500);
+      setTimeout(() => navigate('/login', { replace: true }), 2500);
       return;
     }
 
-    let isMounted = true;
+    // Prevent double execution in React StrictMode
+    if (exchangedRef.current) {
+      return;
+    }
+    exchangedRef.current = true;
 
     const exchangeCode = async () => {
       try {
         const response = await authApi.exchangeGoogleLogin(code);
-
-        if (!isMounted) return;
 
         dispatch(
           setCredentials({
@@ -38,10 +41,8 @@ export const GoogleCallbackPage: React.FC = () => {
           }),
         );
 
-        navigate('/');
+        navigate('/', { replace: true });
       } catch (err: unknown) {
-        if (!isMounted) return;
-
         if (err && typeof err === 'object' && 'response' in err) {
           const axiosErr = err as { response?: { data?: { message?: string } } };
           setError(
@@ -52,15 +53,11 @@ export const GoogleCallbackPage: React.FC = () => {
           setError('Authentication server error. Redirecting to login...');
         }
 
-        setTimeout(() => navigate('/login'), 3000);
+        setTimeout(() => navigate('/login', { replace: true }), 3000);
       }
     };
 
     exchangeCode();
-
-    return () => {
-      isMounted = false;
-    };
   }, [searchParams, navigate, dispatch]);
 
   return (

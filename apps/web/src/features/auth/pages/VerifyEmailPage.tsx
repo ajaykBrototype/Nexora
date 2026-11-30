@@ -7,11 +7,15 @@ import { AuthLayout } from '../components/AuthLayout';
 import { OtpInput } from '../components/OtpInput';
 import { useOtpCountdown } from '../hooks/useOtpCountdown';
 import { authApi } from '@/features/auth/api/auth.api';
+import { AccountType } from '../types/auth.types';
 
 export const VerifyEmailPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const initialEmail = (location.state as { email?: string })?.email || '';
+  const locationState = location.state as { email?: string; accountType?: string; redirectTo?: string } | undefined;
+  const initialEmail = locationState?.email || '';
+  const redirectTo = locationState?.redirectTo || '';
+  const accountType = locationState?.accountType || '';
 
   const [email] = useState<string>(initialEmail);
   const [otp, setOtp] = useState<string>('');
@@ -38,11 +42,22 @@ export const VerifyEmailPage: React.FC = () => {
       setIsVerifying(true);
 
       const response = await authApi.verifyEmail({ email, otp });
-      setSuccessMessage(response.message || 'Email verified successfully! Redirecting to login...');
+      setSuccessMessage(response.message || 'Email verified successfully! Redirecting...');
+
+      // Determine where the user goes after email verification
+      const destination =
+        redirectTo ||
+        (accountType === AccountType.COMPANY ? '/company/onboarding' : '/');
 
       setTimeout(() => {
-        navigate('/login', { state: { emailVerified: true } });
-      }, 1800);
+        navigate('/login', {
+          state: {
+            emailVerified: true,
+            email,
+            redirectTo: destination,
+          },
+        });
+      }, 1500);
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'response' in err) {
         const axiosErr = err as { response?: { data?: { message?: string } } };

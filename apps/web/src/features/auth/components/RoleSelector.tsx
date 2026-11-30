@@ -72,11 +72,9 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({ value, onChange }) =
             <Briefcase className="w-4 h-4" />
           </div>
 
-          {value === AccountType.COMPANY && (
-            <span className="text-[10px] font-semibold text-[#00F5A0] bg-[#00F5A0]/10 border border-[#00F5A0]/20 px-2 py-0.5 rounded-full">
-              Active
-            </span>
-          )}
+          <span className="text-[10px] font-semibold text-[#00D2FF] bg-[#00D2FF]/10 border border-[#00D2FF]/20 px-2 py-0.5 rounded-full">
+            Company Portal →
+          </span>
         </div>
 
         <div>

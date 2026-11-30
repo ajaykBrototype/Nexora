@@ -6,6 +6,7 @@ import { AppService } from './app.service.js';
 import { DatabaseModule } from './database/database.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { OrganizationModule } from './modules/organization/organization.module.js';
+import { DocumentsModule } from './modules/documents/documents.module.js';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { OrganizationModule } from './modules/organization/organization.module.j
     DatabaseModule,
     AuthModule,
     OrganizationModule,
+    DocumentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
