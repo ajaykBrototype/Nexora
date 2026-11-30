@@ -7,11 +7,196 @@ datasource db {
   provider = "postgresql"
 }
 
-// Temporary placeholder model to verify Prisma connection in Milestone 1
-model OrganizationHealth {
-  id        String   @id @default(uuid()) @db.Uuid
-  status    String   @default("HEALTHY")
-  checkedAt DateTime @default(now()) @map("checked_at") @db.Timestamptz(3)
+enum OrganizationEntityType {
+  PRIVATE_LIMITED
+  PUBLIC_LIMITED
+  LLP
+  PARTNERSHIP
+  SOLE_PROPRIETORSHIP
+  CORPORATION
+  NON_PROFIT
+  OTHER
+}
 
-  @@map("organization_health")
+enum OrganizationStatus {
+  DRAFT
+  PENDING_REVIEW
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  RESUBMISSION_REQUIRED
+  SUSPENDED
+}
+
+enum OrganizationMemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum OrganizationDocumentType {
+  BUSINESS_REGISTRATION_CERTIFICATE
+  TAX_REGISTRATION_CERTIFICATE
+  COMPANY_ADDRESS_PROOF
+  AUTHORIZED_SIGNATORY_DOCUMENT
+}
+
+enum OrganizationDocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REPLACEMENT_REQUIRED
+}
+
+enum OrganizationReviewDecision {
+  APPROVED
+  REJECTED
+  RESUBMISSION_REQUIRED
+  SUSPENDED
+  REINSTATED
+}
+
+model Organization {
+  id          String  @id @default(uuid()) @db.Uuid
+  legalName   String? @map("legal_name") @db.VarChar(255)
+  displayName String? @map("display_name") @db.VarChar(255)
+  website     String? @db.VarChar(500)
+  logoUrl     String? @map("logo_url") @db.VarChar(1000)
+  companySize String? @map("company_size") @db.VarChar(50)
+  industry    String? @db.VarChar(100)
+
+  status OrganizationStatus @default(DRAFT)
+
+  // Relationships
+  members      OrganizationMember[]
+  legalDetails OrganizationLegalDetail?
+  documents    OrganizationDocument[]
+  reviews      OrganizationReview[]
+  auditLogs    OrganizationAuditLog[]
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status])
+  @@index([legalName])
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  identityUserId String @map("identity_user_id") @db.Uuid
+
+  role     OrganizationMemberRole @default(OWNER)
+  isActive Boolean                @default(true) @map("is_active")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, identityUserId])
+  @@index([identityUserId, isActive])
+  @@map("organization_members")
+}
+
+model OrganizationLegalDetail {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @unique @map("organization_id") @db.Uuid
+
+  countryCode String                 @map("country_code") @db.VarChar(2)
+  entityType  OrganizationEntityType @map("entity_type")
+
+  // General registration information
+  registrationNumber String? @map("registration_number") @db.VarChar(150)
+
+  // India-specific identifiers
+  cin           String? @db.VarChar(25)
+  llpin         String? @db.VarChar(25)
+  gstin         String? @db.VarChar(20)
+  taxIdentifier String? @map("tax_identifier") @db.VarChar(100)
+
+  incorporationDate DateTime? @map("incorporation_date") @db.Date
+
+  // Registered address
+  registeredAddressLine1 String? @map("registered_address_line1") @db.VarChar(255)
+  registeredAddressLine2 String? @map("registered_address_line2") @db.VarChar(255)
+  city                   String? @db.VarChar(100)
+  stateProvince          String? @map("state_province") @db.VarChar(100)
+  postalCode             String? @map("postal_code") @db.VarChar(20)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([countryCode, registrationNumber])
+  @@map("organization_legal_details")
+}
+
+model OrganizationDocument {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+
+  documentType OrganizationDocumentType   @map("document_type")
+  status       OrganizationDocumentStatus @default(PENDING)
+
+  // File metadata
+  originalName String @map("original_name") @db.VarChar(255)
+  storageKey   String @unique @map("storage_key") @db.VarChar(1000)
+  mimeType     String @map("mime_type") @db.VarChar(100)
+  fileSize     BigInt @map("file_size")
+
+  uploadedBy      String  @map("uploaded_by") @db.Uuid
+  rejectionReason String? @map("rejection_reason") @db.VarChar(1000)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, documentType])
+  @@index([organizationId, status])
+  @@map("organization_documents")
+}
+
+model OrganizationReview {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  reviewerId     String @map("reviewer_id") @db.Uuid
+
+  decision OrganizationReviewDecision
+  remarks  String?                    @db.VarChar(2000)
+
+  reviewedAt DateTime @default(now()) @map("reviewed_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, reviewedAt])
+  @@index([reviewerId])
+  @@map("organization_reviews")
+}
+
+model OrganizationAuditLog {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+
+  actorId String @map("actor_id") @db.Uuid
+  action  String @db.VarChar(100)
+
+  entityType String? @map("entity_type") @db.VarChar(100)
+  entityId   String? @map("entity_id") @db.VarChar(100)
+
+  oldValues Json? @map("old_values")
+  newValues Json? @map("new_values")
+  metadata  Json?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([actorId])
+  @@index([action])
+  @@map("organization_audit_logs")
 }
