@@ -41,6 +41,13 @@ private hashOtp(otp: string): string {
 async register(registerDto: RegisterDto) {
   const { firstName, lastName, email, password, accountType } = registerDto;
 
+  const ALLOWED_ACCOUNT_TYPES = ['CANDIDATE', 'COMPANY'];
+  if (!ALLOWED_ACCOUNT_TYPES.includes(accountType)) {
+    throw new BadRequestException(
+      'Invalid account type. Only CANDIDATE and COMPANY are allowed.',
+    );
+  }
+
   try {
     const existingUser = await this.prisma.user.findUnique({
       where: { email },
