@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Building2 } from 'lucide-react';
 import { CompanyProgress } from '../components/CompanyProgress';
@@ -20,6 +20,8 @@ import { AccountType } from '@/features/auth/types/auth.types';
 
 export const CompanyOnboardingPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const requestedStep = (location.state as { step?: number } | null)?.step;
   const { user, isAuthenticated } = useAppSelector((state) => state.auth);
 
   const [draft, setDraft] = useState<CompanyRegistrationDraft>(() => getBlankDraft());
@@ -52,8 +54,11 @@ export const CompanyOnboardingPage: React.FC = () => {
         if (loadedDraft) {
           setHasExistingOrganization(true);
           setDraft(loadedDraft);
-          setCurrentStep(loadedDraft.currentStep || 1);
-          if (loadedDraft.status !== 'DRAFT') {
+          setCurrentStep(requestedStep || loadedDraft.currentStep || 1);
+          if (
+            loadedDraft.status !== 'DRAFT' &&
+            loadedDraft.status !== 'RESUBMISSION_REQUIRED'
+          ) {
             navigate('/company/pending-verification', { replace: true });
           }
         } else {

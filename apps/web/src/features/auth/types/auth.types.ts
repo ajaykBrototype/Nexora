@@ -1,6 +1,7 @@
 export enum AccountType {
   CANDIDATE = 'CANDIDATE',
   COMPANY = 'COMPANY',
+  SUPER_ADMIN = 'SUPER_ADMIN',
 }
 
 export interface User {

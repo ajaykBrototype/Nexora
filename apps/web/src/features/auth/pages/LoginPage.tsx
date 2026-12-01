@@ -13,7 +13,7 @@ import { loginSchema, type LoginFormData } from '../schemas/auth.schema';
 import { authApi } from '@/features/auth/api/auth.api';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { setCredentials } from '../authSlice';
-import { getPostAuthRedirect } from '../utils/authNavigation';
+import { resolvePostAuthRedirect } from '../utils/authNavigation';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -24,12 +24,27 @@ export const LoginPage: React.FC = () => {
   const [apiError, setApiError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // If already authenticated, redirect based on user account type and organization status
+  // If already authenticated, redirect based on user account type and live organization status
   React.useEffect(() => {
-    if (isAuthenticated && user) {
-      const target = locationState?.redirectTo || locationState?.from || getPostAuthRedirect(user);
-      navigate(target, { replace: true });
-    }
+    if (!isAuthenticated || !user) return;
+    let cancelled = false;
+
+    const redirectAuthenticated = async () => {
+      try {
+        const defaultTarget = await resolvePostAuthRedirect(user);
+        const target = locationState?.redirectTo || locationState?.from || defaultTarget;
+        if (!cancelled) {
+          navigate(target, { replace: true });
+        }
+      } catch {
+        // Stay on login or let user retry if organization status check fails
+      }
+    };
+
+    void redirectAuthenticated();
+    return () => {
+      cancelled = true;
+    };
   }, [isAuthenticated, user, locationState, navigate]);
 
   const {
@@ -70,11 +85,12 @@ export const LoginPage: React.FC = () => {
         }),
       );
 
-      // Calculate target based on user accountType and company organization status
+      // Calculate target based on user accountType and live company organization status
+      const defaultTarget = await resolvePostAuthRedirect(response.user);
       const target =
         locationState?.redirectTo ||
         locationState?.from ||
-        getPostAuthRedirect(response.user);
+        defaultTarget;
 
       // Navigate replacing history entry so browser back button does not return to login
       navigate(target, { replace: true });

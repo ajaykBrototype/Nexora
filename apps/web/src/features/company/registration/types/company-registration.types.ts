@@ -66,4 +66,9 @@ export interface CompanyRegistrationDraft {
   currentStep: number;
   submittedAt?: string;
   confirmedAuthorized?: boolean;
+  latestReview?: {
+    decision: string;
+    remarks: string | null;
+    reviewedAt: string;
+  } | null;
 }

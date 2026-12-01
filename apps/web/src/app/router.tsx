@@ -17,11 +17,47 @@ import {
   CompanyRouteGuard,
   ApprovedCompanyGuard,
 } from '@/features/auth/components/RouteGuards';
+import { AdminRouteGuard } from '@/features/admin/components/AdminRouteGuard';
+import { AdminLoginPage } from '@/features/admin/pages/AdminLoginPage';
+import { AdminDashboardPage } from '@/features/admin/pages/AdminDashboardPage';
+import { VerificationDashboardPage } from '@/features/admin/pages/VerificationDashboardPage';
 
 export const router = createBrowserRouter([
   {
     path: '/',
-    element: <LandingPage />,
+    element: (
+      <CandidateRouteGuard>
+        <LandingPage />
+      </CandidateRouteGuard>
+    ),
+  },
+  {
+    path: '/admin/login',
+    element: <AdminLoginPage />,
+  },
+  {
+    path: '/admin/dashboard',
+    element: (
+      <AdminRouteGuard>
+        <AdminDashboardPage />
+      </AdminRouteGuard>
+    ),
+  },
+  {
+    path: '/admin/verification',
+    element: (
+      <AdminRouteGuard>
+        <VerificationDashboardPage />
+      </AdminRouteGuard>
+    ),
+  },
+  {
+    path: '/admin/organizations',
+    element: (
+      <AdminRouteGuard>
+        <VerificationDashboardPage />
+      </AdminRouteGuard>
+    ),
   },
   {
     path: '/login',

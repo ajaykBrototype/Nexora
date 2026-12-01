@@ -15,7 +15,14 @@ import { CompanyStatus } from '../types/company-registration.types';
 
 export const CompanyStatusPage: React.FC = () => {
   const navigate = useNavigate();
-  const draft = companyRegistrationApi.getDraft();
+  const [draft, setDraft] = React.useState(companyRegistrationApi.getDraft());
+
+  React.useEffect(() => {
+    void companyRegistrationApi.fetchMyOrganization().then((data) => {
+      if (data) setDraft(data);
+    });
+  }, []);
+
   const status: CompanyStatus = draft.status || 'DRAFT';
 
   const renderStatusCard = () => {

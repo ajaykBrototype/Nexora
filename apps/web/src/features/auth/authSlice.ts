@@ -13,7 +13,7 @@ const STORAGE_KEY = 'nexora_auth_session';
 
 const getInitialState = (): AuthState => {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = sessionStorage.getItem(STORAGE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
       if (parsed.user && parsed.accessToken) {
@@ -59,7 +59,7 @@ export const authSlice = createSlice({
       state.isAuthenticated = true;
 
       try {
-        localStorage.setItem(
+        sessionStorage.setItem(
           STORAGE_KEY,
           JSON.stringify({
             user: action.payload.user,
@@ -84,14 +84,14 @@ export const authSlice = createSlice({
       }
 
       try {
-        const saved = localStorage.getItem(STORAGE_KEY);
+        const saved = sessionStorage.getItem(STORAGE_KEY);
         if (saved) {
           const parsed = JSON.parse(saved);
           parsed.accessToken = action.payload.accessToken;
           if (action.payload.refreshToken) {
             parsed.refreshToken = action.payload.refreshToken;
           }
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+          sessionStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
         }
       } catch {
         // Storage fail-safe
@@ -107,7 +107,7 @@ export const authSlice = createSlice({
       state.isAuthenticated = false;
 
       try {
-        localStorage.removeItem(STORAGE_KEY);
+        sessionStorage.removeItem(STORAGE_KEY);
       } catch {
         // Storage fail-safe
       }

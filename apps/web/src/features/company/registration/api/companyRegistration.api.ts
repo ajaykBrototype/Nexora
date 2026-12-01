@@ -68,6 +68,13 @@ interface BackendOrganization {
   logoUrl: string | null;
   status: CompanyStatus;
   legalDetails?: BackendLegalDetail | null;
+  latestReview?: {
+    decision: string;
+    remarks: string | null;
+    reviewedAt: string;
+  } | null;
+  updatedAt?: string;
+  createdAt?: string;
 }
 
 const DOC_TYPE_TO_BACKEND: Record<keyof CompanyVerificationDocuments, string> = {
@@ -140,6 +147,8 @@ function mapBackendOrgToDraft(
   return {
     ...existingDraft,
     status: org.status,
+    submittedAt: org.updatedAt || existingDraft.submittedAt,
+    latestReview: org.latestReview || null,
     companyInfo: {
       ...existingDraft.companyInfo,
       legalBusinessName: org.legalName ?? '',
@@ -196,6 +205,12 @@ export const companyRegistrationApi = {
     } catch (e) {
       console.warn('Failed to clear draft from sessionStorage', e);
     }
+  },
+
+  setCurrentStep(step: number): void {
+    const draft = this.getDraft();
+    draft.currentStep = step;
+    this.saveDraft(draft);
   },
 
   async fetchMyOrganizationStatus(): Promise<CompanyStatus> {
@@ -266,10 +281,17 @@ export const companyRegistrationApi = {
     info: CompanyInformation,
     hasExistingOrganization: boolean,
   ): Promise<CompanyRegistrationDraft> {
+    const rawWebsite = info.website?.trim();
+    const normalizedWebsite = rawWebsite
+      ? /^https?:\/\//i.test(rawWebsite)
+        ? rawWebsite
+        : `https://${rawWebsite}`
+      : undefined;
+
     const payload = {
       legalName: info.legalBusinessName.trim(),
       ...(info.displayName?.trim() ? { displayName: info.displayName.trim() } : {}),
-      ...(info.website?.trim() ? { website: info.website.trim() } : {}),
+      ...(normalizedWebsite ? { website: normalizedWebsite } : {}),
       ...(info.companySize?.trim() ? { companySize: info.companySize.trim() } : {}),
       ...(info.industrySector?.trim() ? { industry: info.industrySector.trim() } : {}),
     };
