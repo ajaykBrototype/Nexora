@@ -46,7 +46,7 @@ export const CompanyDocumentUpload: React.FC<CompanyDocumentUploadProps> = ({
       setErrorMessage(null);
       setIsUploading(true);
       await onUpload(file);
-    } catch (err) {
+    } catch {
       setErrorMessage('Upload failed. Please try again.');
     } finally {
       setIsUploading(false);

@@ -1,0 +1,65 @@
+
+name: Nexora CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Install, Lint, Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PNPM
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint Identity Service
+        run: pnpm --filter identity-service lint
+
+      - name: Lint Web Frontend
+        run: pnpm --filter @nexora/web lint
+
+      - name: Test Identity Service
+        run: pnpm --filter identity-service test
+
+      - name: Test Organization Service
+        run: pnpm --filter organization-service test
+
+      - name: Build Identity Service
+        run: pnpm --filter identity-service build
+
+      - name: Build Organization Service
+        run: pnpm --filter organization-service build
+
+      - name: Build API Gateway
+        run: pnpm --filter api-gateway build
+
+      - name: Build Web Frontend
+        run: pnpm --filter @nexora/web build

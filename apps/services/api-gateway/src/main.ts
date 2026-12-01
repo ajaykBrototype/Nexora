@@ -1,0 +1,45 @@
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module.js';
+import { createServiceProxy } from './proxy/proxy.middleware.js';
+import { getProxyRoutes } from './proxy/proxy.routes.js';
+
+async function bootstrap() {
+  const logger = new Logger('ApiGateway');
+
+  // Disable built-in bodyParser so raw streams (JSON, multipart/form-data) proxy untouched
+  const app = await NestFactory.create(AppModule, {
+    bodyParser: false,
+  });
+
+  const configService = app.get(ConfigService);
+
+  const allowedOrigins = (
+    configService.get<string>('FRONTEND_URL') || 'http://localhost:5173'
+  )
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  app.enableCors({
+    origin: allowedOrigins,
+    credentials: true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-organization-id'],
+  });
+
+  const timeoutMs = Number(configService.get<string>('PROXY_TIMEOUT_MS')) || 30000;
+  const routes = getProxyRoutes(configService);
+
+  for (const route of routes) {
+    app.use(route.prefix, createServiceProxy(route, timeoutMs));
+    logger.log(`Mapped ${route.prefix}/* -> ${route.targetUrl} (${route.serviceName})`);
+  }
+
+  const port = Number(configService.get<string>('PORT')) || 3000;
+  await app.listen(port);
+  logger.log(`API Gateway listening on port ${port}`);
+}
+
+void bootstrap();

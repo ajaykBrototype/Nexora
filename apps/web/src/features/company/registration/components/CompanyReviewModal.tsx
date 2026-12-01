@@ -36,7 +36,7 @@ export const CompanyReviewModal: React.FC<CompanyReviewModalProps> = ({
       setSubmitError(null);
       setIsSubmitting(true);
       await onSubmit();
-    } catch (err) {
+    } catch {
       setSubmitError('Failed to submit application. Please try again.');
     } finally {
       setIsSubmitting(false);
@@ -134,7 +134,7 @@ export const CompanyReviewModal: React.FC<CompanyReviewModalProps> = ({
               <div>
                 <span className="text-zinc-500 text-[11px] block">Registration ID / CIN</span>
                 <span className="text-white font-mono">
-                  {(legalDetails as any).cinOrLlpin || (legalDetails as any).businessRegistrationNumber || '-'}
+                  {legalDetails.cinOrLlpin || '-'}
                 </span>
               </div>
               <div>

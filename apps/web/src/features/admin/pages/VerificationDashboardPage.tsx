@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import axios from 'axios';
 import {
   Building2,
   Clock,
@@ -118,8 +119,11 @@ export const VerificationDashboardPage: React.FC = () => {
       setSelectedOrgDetails(updated);
       fetchOrganizations(meta.page);
       fetchStats();
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to start review');
+    } catch (err: unknown) {
+      const message = axios.isAxiosError(err)
+        ? (err.response?.data as { message?: string } | undefined)?.message
+        : undefined;
+      alert(message || 'Failed to start review');
     } finally {
       setIsStartingReview(false);
     }
@@ -156,8 +160,11 @@ export const VerificationDashboardPage: React.FC = () => {
       fetchStats();
       const updated = await adminOrganizationApi.getOrganizationDetails(selectedOrgId);
       setSelectedOrgDetails(updated);
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Action failed to execute');
+    } catch (err: unknown) {
+      const message = axios.isAxiosError(err)
+        ? (err.response?.data as { message?: string } | undefined)?.message
+        : undefined;
+      alert(message || 'Action failed to execute');
     } finally {
       setIsSubmittingAction(false);
     }
