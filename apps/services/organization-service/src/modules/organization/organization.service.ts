@@ -40,6 +40,16 @@ export class OrganizationService {
       where: { id: organizationId },
       include: {
         legalDetails: true,
+        reviews: {
+          orderBy: { reviewedAt: 'desc' },
+          take: 1,
+          select: {
+            id: true,
+            decision: true,
+            remarks: true,
+            reviewedAt: true,
+          },
+        },
       },
     });
 
@@ -47,7 +57,28 @@ export class OrganizationService {
       throw new NotFoundException('Organization not found');
     }
 
-    return organization;
+    const latestReview = organization.reviews[0] || null;
+
+    return {
+      id: organization.id,
+      legalName: organization.legalName,
+      displayName: organization.displayName,
+      website: organization.website,
+      logoUrl: organization.logoUrl,
+      companySize: organization.companySize,
+      industry: organization.industry,
+      status: organization.status,
+      createdAt: organization.createdAt,
+      updatedAt: organization.updatedAt,
+      legalDetails: organization.legalDetails,
+      latestReview: latestReview
+        ? {
+            decision: latestReview.decision,
+            remarks: latestReview.remarks,
+            reviewedAt: latestReview.reviewedAt,
+          }
+        : null,
+    };
   }
 
   async createOrganization(
@@ -126,6 +157,15 @@ export class OrganizationService {
         throw new NotFoundException('Organization not found');
       }
 
+      if (
+        existing.status !== OrganizationStatus.DRAFT &&
+        existing.status !== OrganizationStatus.RESUBMISSION_REQUIRED
+      ) {
+        throw new BadRequestException(
+          `Cannot update profile while organization status is ${existing.status}. Modifications only permitted in DRAFT or RESUBMISSION_REQUIRED states.`,
+        );
+      }
+
       const dataToUpdate: Record<string, string | null> = {};
       if (dto.legalName !== undefined) dataToUpdate['legalName'] = dto.legalName;
       if (dto.displayName !== undefined)
@@ -192,6 +232,24 @@ export class OrganizationService {
     }
 
     const legalDetail = await this.prisma.$transaction(async (tx) => {
+      const org = await tx.organization.findUnique({
+        where: { id: organizationId },
+        select: { status: true },
+      });
+
+      if (!org) {
+        throw new NotFoundException('Organization not found');
+      }
+
+      if (
+        org.status !== OrganizationStatus.DRAFT &&
+        org.status !== OrganizationStatus.RESUBMISSION_REQUIRED
+      ) {
+        throw new BadRequestException(
+          `Cannot update legal details while organization status is ${org.status}. Modifications only permitted in DRAFT or RESUBMISSION_REQUIRED states.`,
+        );
+      }
+
       const existing = await tx.organizationLegalDetail.findUnique({
         where: { organizationId },
       });

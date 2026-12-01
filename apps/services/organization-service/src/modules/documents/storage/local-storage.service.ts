@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { access, mkdir, unlink, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import type { Readable } from 'node:stream';
 import * as path from 'node:path';
 import { IStorageService } from './storage.interface.js';
 
@@ -50,5 +52,11 @@ export class LocalStorageService implements IStorageService {
     } catch {
       return false;
     }
+  }
+
+  async getFileStream(key: string): Promise<Readable> {
+    const targetPath = this.resolveSafePath(key);
+    await access(targetPath);
+    return createReadStream(targetPath);
   }
 }

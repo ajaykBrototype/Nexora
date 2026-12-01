@@ -31,6 +31,9 @@ describe('Phase 5: Organization DocumentsService', () => {
   };
   let mockPrisma: {
     $transaction: ReturnType<typeof vi.fn>;
+    organization: {
+      findUnique: ReturnType<typeof vi.fn>;
+    };
     organizationDocument: {
       findMany: ReturnType<typeof vi.fn>;
       findFirst: ReturnType<typeof vi.fn>;
@@ -83,6 +86,9 @@ describe('Phase 5: Organization DocumentsService', () => {
       $transaction: vi.fn(async (cb: (tx: typeof mockTx) => Promise<unknown>) =>
         cb(mockTx),
       ),
+      organization: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'org-1', status: 'DRAFT' }),
+      },
       organizationDocument: {
         findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn().mockResolvedValue(null),

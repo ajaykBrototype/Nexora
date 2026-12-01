@@ -16,16 +16,16 @@ interface JwtPayload {
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(configService: ConfigService) {
     const secret = configService.getOrThrow<string>('JWT_ACCESS_SECRET');
-    const issuer = configService.get<string>('JWT_ISSUER');
-    const audience = configService.get<string>('JWT_AUDIENCE');
+    const issuer = configService.getOrThrow<string>('JWT_ISSUER');
+    const audience = configService.getOrThrow<string>('JWT_AUDIENCE');
 
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: secret,
       algorithms: ['HS256'],
-      ...(issuer ? { issuer } : {}),
-      ...(audience ? { audience } : {}),
+      issuer,
+      audience,
     });
   }
 

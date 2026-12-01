@@ -22,6 +22,12 @@ export class CreateOrganizationDto {
   displayName?: string;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  })
   @IsUrl(
     { protocols: ['http', 'https'], require_protocol: true },
     { message: 'Website must be a valid HTTP or HTTPS URL' },

@@ -128,6 +128,24 @@ export class DocumentsService {
     documentType: OrganizationDocumentType,
     file: UploadedFilePayload,
   ) {
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { status: true },
+    });
+
+    if (!org) {
+      throw new NotFoundException('Organization not found');
+    }
+
+    if (
+      org.status !== 'DRAFT' &&
+      org.status !== 'RESUBMISSION_REQUIRED'
+    ) {
+      throw new BadRequestException(
+        `Cannot upload documents while organization status is ${org.status}. Uploads only allowed in DRAFT or RESUBMISSION_REQUIRED states.`,
+      );
+    }
+
     const ext = this.validateFileContent(file);
     const safeName = this.sanitizeFilename(file.originalname);
     const storageKey = `organizations/${organizationId}/documents/${documentType}/${randomUUID()}${ext}`;
@@ -236,6 +254,24 @@ export class DocumentsService {
     documentId: string,
     actorId: string,
   ) {
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { status: true },
+    });
+
+    if (!org) {
+      throw new NotFoundException('Organization not found');
+    }
+
+    if (
+      org.status !== 'DRAFT' &&
+      org.status !== 'RESUBMISSION_REQUIRED'
+    ) {
+      throw new BadRequestException(
+        `Cannot delete documents while organization status is ${org.status}. Deletions only allowed in DRAFT or RESUBMISSION_REQUIRED states.`,
+      );
+    }
+
     const existing = await this.prisma.organizationDocument.findFirst({
       where: { id: documentId, organizationId },
     });
