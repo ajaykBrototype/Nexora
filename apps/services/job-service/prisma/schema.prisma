@@ -1,0 +1,329 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum JobStatus {
+  DRAFT
+  PUBLISHED
+  PAUSED
+  CLOSED
+  EXPIRED
+  SUSPENDED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERNSHIP
+  TEMPORARY
+}
+
+enum WorkMode {
+  ONSITE
+  REMOTE
+  HYBRID
+}
+
+enum ExperienceLevel {
+  ENTRY_LEVEL
+  JUNIOR
+  MID_LEVEL
+  SENIOR
+  LEAD
+  EXECUTIVE
+}
+
+enum SalaryPeriod {
+  YEARLY
+  MONTHLY
+  HOURLY
+}
+
+enum SkillRequirementType {
+  REQUIRED
+  PREFERRED
+}
+
+enum SkillProficiency {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+enum QualificationType {
+  MINIMUM
+  PREFERRED
+}
+
+enum ScreeningQuestionType {
+  TEXT
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  YES_NO
+  NUMBER
+}
+
+enum JobReportStatus {
+  PENDING
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+model JobCategory {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique @db.VarChar(100)
+  slug        String   @unique @db.VarChar(120)
+  description String?  @db.Text
+  isActive    Boolean  @default(true) @map("is_active")
+
+  jobs        Job[]
+
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("job_categories")
+}
+
+model Job {
+  id                  String          @id @default(uuid()) @db.Uuid
+  organizationId      String          @map("organization_id") @db.Uuid
+  createdBy           String          @map("created_by") @db.Uuid
+  categoryId          String          @map("category_id") @db.Uuid
+
+  title               String          @db.VarChar(180)
+  slug                String          @db.VarChar(220)
+  summary             String          @db.VarChar(500)
+  description         String          @db.Text
+  department          String?         @db.VarChar(120)
+
+  employmentType      EmploymentType  @map("employment_type")
+  workMode            WorkMode        @map("work_mode")
+  experienceLevel     ExperienceLevel @map("experience_level")
+
+  minExperience       Int?            @map("min_experience")
+  maxExperience       Int?            @map("max_experience")
+  numberOfOpenings    Int             @default(1) @map("number_of_openings")
+
+  minSalary           Decimal?        @map("min_salary") @db.Decimal(12, 2)
+  maxSalary           Decimal?        @map("max_salary") @db.Decimal(12, 2)
+  currency            String?         @default("INR") @db.VarChar(3)
+  salaryPeriod        SalaryPeriod?   @map("salary_period")
+  isSalaryVisible     Boolean         @default(true) @map("is_salary_visible")
+
+  roleOverview        String?         @map("role_overview") @db.Text
+  expectedOutcomes    String?         @map("expected_outcomes") @db.Text
+
+  applicationDeadline DateTime?       @map("application_deadline") @db.Timestamptz(3)
+  maxApplications     Int?            @map("max_applications")
+  allowApplications   Boolean         @default(true) @map("allow_applications")
+
+  status              JobStatus       @default(DRAFT)
+  publishedAt         DateTime?       @map("published_at") @db.Timestamptz(3)
+  closedAt            DateTime?       @map("closed_at") @db.Timestamptz(3)
+
+  category            JobCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  locations           JobLocation[]
+  skills              JobSkill[]
+  responsibilities    JobResponsibility[]
+  qualifications      JobQualification[]
+  benefits            JobBenefit[]
+  hiringStages        JobHiringStage[]
+  screeningQuestions  JobScreeningQuestion[]
+  attachments         JobAttachment[]
+  reports             JobReport[]
+  auditLogs           JobAuditLog[]
+
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, status])
+  @@index([categoryId, status])
+  @@index([status, publishedAt])
+  @@index([applicationDeadline])
+  @@index([createdBy])
+  @@map("jobs")
+}
+
+model JobLocation {
+  id        String   @id @default(uuid()) @db.Uuid
+  jobId     String   @map("job_id") @db.Uuid
+  city      String   @db.VarChar(100)
+
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([jobId])
+  @@index([city])
+  @@map("job_locations")
+}
+
+model JobSkill {
+  id              String                @id @default(uuid()) @db.Uuid
+  jobId           String                @map("job_id") @db.Uuid
+  name            String                @db.VarChar(100)
+  requirementType SkillRequirementType  @default(REQUIRED) @map("requirement_type")
+  proficiency     SkillProficiency?
+
+  job             Job                   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@index([name])
+  @@map("job_skills")
+}
+
+model JobResponsibility {
+  id          String   @id @default(uuid()) @db.Uuid
+  jobId       String   @map("job_id") @db.Uuid
+  description String   @db.Text
+  sortOrder   Int      @default(0) @map("sort_order")
+
+  job         Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@map("job_responsibilities")
+}
+
+model JobQualification {
+  id          String             @id @default(uuid()) @db.Uuid
+  jobId       String             @map("job_id") @db.Uuid
+  type        QualificationType
+  title       String             @db.VarChar(180)
+  description String?            @db.Text
+  sortOrder   Int                @default(0) @map("sort_order")
+
+  job         Job                @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@map("job_qualifications")
+}
+
+model JobBenefit {
+  id        String   @id @default(uuid()) @db.Uuid
+  jobId     String   @map("job_id") @db.Uuid
+  name      String   @db.VarChar(150)
+  sortOrder Int      @default(0) @map("sort_order")
+
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@map("job_benefits")
+}
+
+model JobHiringStage {
+  id          String   @id @default(uuid()) @db.Uuid
+  jobId       String   @map("job_id") @db.Uuid
+  name        String   @db.VarChar(120)
+  description String?  @db.Text
+  sortOrder   Int      @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+
+  job         Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([jobId, sortOrder])
+  @@index([jobId])
+  @@map("job_hiring_stages")
+}
+
+model JobScreeningQuestion {
+  id          String                  @id @default(uuid()) @db.Uuid
+  jobId       String                  @map("job_id") @db.Uuid
+  question    String                  @db.Text
+  description String?                 @db.Text
+  type        ScreeningQuestionType
+  isRequired  Boolean                 @default(false) @map("is_required")
+  sortOrder   Int                     @default(0) @map("sort_order")
+
+  job         Job                     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  options     JobScreeningQuestionOption[]
+
+  @@index([jobId])
+  @@map("job_screening_questions")
+}
+
+model JobScreeningQuestionOption {
+  id         String                @id @default(uuid()) @db.Uuid
+  questionId String                @map("question_id") @db.Uuid
+  label      String                @db.VarChar(180)
+  value      String                @db.VarChar(180)
+  sortOrder  Int                   @default(0) @map("sort_order")
+
+  question   JobScreeningQuestion  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, sortOrder])
+  @@index([questionId])
+  @@map("job_screening_question_options")
+}
+
+model JobAttachment {
+  id           String   @id @default(uuid()) @db.Uuid
+  jobId        String   @map("job_id") @db.Uuid
+  originalName String   @map("original_name") @db.VarChar(255)
+  storageKey   String   @unique @map("storage_key") @db.VarChar(500)
+  mimeType     String   @map("mime_type") @db.VarChar(120)
+  fileSize     BigInt   @map("file_size")
+  uploadedBy   String   @map("uploaded_by") @db.Uuid
+
+  job          Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([jobId])
+  @@index([uploadedBy])
+  @@map("job_attachments")
+}
+
+model JobReport {
+  id            String          @id @default(uuid()) @db.Uuid
+  jobId         String          @map("job_id") @db.Uuid
+  reporterId    String          @map("reporter_id") @db.Uuid
+  reason        String          @db.VarChar(180)
+  description   String?         @db.Text
+  status        JobReportStatus @default(PENDING)
+  reviewedBy    String?         @map("reviewed_by") @db.Uuid
+  reviewRemarks String?         @map("review_remarks") @db.Text
+  reviewedAt    DateTime?       @map("reviewed_at") @db.Timestamptz(3)
+
+  job           Job             @relation(fields: [jobId], references: [id], onDelete: Restrict)
+
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([jobId, status])
+  @@index([reporterId])
+  @@map("job_reports")
+}
+
+model JobAuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  jobId      String   @map("job_id") @db.Uuid
+  actorId    String   @map("actor_id") @db.Uuid
+  action     String   @db.VarChar(100)
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   String?  @map("entity_id") @db.Uuid
+  oldValues  Json?    @map("old_values")
+  newValues  Json?    @map("new_values")
+  metadata   Json?
+
+  job        Job      @relation(fields: [jobId], references: [id], onDelete: Restrict)
+
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([jobId, createdAt])
+  @@index([actorId])
+  @@index([action])
+  @@map("job_audit_logs")
+}
