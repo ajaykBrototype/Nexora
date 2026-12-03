@@ -53,11 +53,21 @@ export class OrganizationController {
     return this.organizationService.createOrganization(user, dto);
   }
 
-  @Get('me')
-  @UseGuards(JwtAuthGuard, CompanyUserGuard, OrganizationAccessGuard)
-  async getMyOrganization(@Req() req: RequestWithOrganizationContext) {
-    return this.organizationService.getMyOrganization(req.organizationId!);
-  }
+ @Get('me')
+@UseGuards(JwtAuthGuard, CompanyUserGuard, OrganizationAccessGuard)
+async getMyOrganization(@Req() req: RequestWithOrganizationContext) {
+  const organization = await this.organizationService.getMyOrganization(
+    req.organizationId!,
+  );
+
+  return {
+    ...organization,
+    membership: {
+      role: req.organizationMember!.role,
+      isActive: req.organizationMember!.isActive,
+    },
+  };
+}
 
   @Patch('me/profile')
   @UseGuards(JwtAuthGuard, CompanyUserGuard, OrganizationAccessGuard, RolesGuard)
