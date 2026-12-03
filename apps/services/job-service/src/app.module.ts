@@ -4,7 +4,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
 import { AuthModule } from './modules/auth.module.js';
-
+import { JobsModule } from './jobs/jobs.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -14,7 +14,8 @@ import { AuthModule } from './modules/auth.module.js';
     AuthModule,
     DatabaseModule,
     HealthModule,
-    CategoriesModule
+    CategoriesModule,
+    JobsModule
   ],
 })
 export class AppModule {}
