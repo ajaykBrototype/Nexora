@@ -15,12 +15,20 @@ async function bootstrap() {
 
   const configService = app.get(ConfigService);
 
-  const allowedOrigins = (
+  const envOrigins = (
     configService.get<string>('FRONTEND_URL') || 'http://localhost:5173'
   )
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
+
+  const allowedOrigins = Array.from(
+    new Set([
+      ...envOrigins,
+      'http://localhost:5173',
+      'http://localhost:5175',
+    ]),
+  );
 
   app.enableCors({
     origin: allowedOrigins,

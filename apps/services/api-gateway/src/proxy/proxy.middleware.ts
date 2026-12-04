@@ -17,6 +17,15 @@ export function createServiceProxy(
     // Express strips the mount prefix from req.url; prepend it back so downstream receives the full path
     pathRewrite: (path) => `${route.prefix}${path === '/' ? '' : path}`,
     on: {
+      proxyReq: (_proxyReq, req) => {
+        logger.log(`Proxying ${req.method} ${route.prefix} -> ${route.serviceName}`);
+      },
+      proxyRes: (proxyRes) => {
+        delete proxyRes.headers['access-control-allow-origin'];
+        delete proxyRes.headers['access-control-allow-credentials'];
+        delete proxyRes.headers['access-control-allow-methods'];
+        delete proxyRes.headers['access-control-allow-headers'];
+      },
       error: (err, req, res) => {
         logger.error(
           `Proxy error for ${req.method} ${route.prefix} -> ${route.serviceName}: ${err.message}`,

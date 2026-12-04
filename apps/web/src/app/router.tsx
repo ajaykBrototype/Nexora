@@ -11,6 +11,11 @@ import { CompanyOnboardingPage } from '@/features/company/registration/pages/Com
 import { CompanyPendingPage } from '@/features/company/registration/pages/CompanyPendingPage';
 import { CompanyStatusPage } from '@/features/company/registration/pages/CompanyStatusPage';
 import { CompanyDashboardPage } from '@/features/company/registration/pages/CompanyDashboardPage';
+import { JobsManagementPage } from '@/features/jobs/pages/JobsManagementPage';
+import { CreateJobPage } from '@/features/jobs/pages/CreateJobPage';
+import { JobDetailsPage } from '@/features/jobs/pages/JobDetailsPage';
+import { CandidateDashboardPage } from '@/features/candidate/pages/CandidateDashboardPage';
+import { CandidateJobDetailsPage } from '@/features/candidate/pages/CandidateJobDetailsPage';
 
 import {
   CandidateRouteGuard,
@@ -126,6 +131,54 @@ export const router = createBrowserRouter([
   {
     path: '/reset-password',
     element: <ResetPasswordPage />,
+  },
+  {
+    path: '/company/jobs',
+    element: (
+      <ApprovedCompanyGuard>
+        <JobsManagementPage />
+      </ApprovedCompanyGuard>
+    ),
+  },
+  {
+    path: '/company/jobs/create',
+    element: (
+      <ApprovedCompanyGuard>
+        <CreateJobPage />
+      </ApprovedCompanyGuard>
+    ),
+  },
+  {
+    path: '/company/jobs/:jobId',
+    element: (
+      <ApprovedCompanyGuard>
+        <JobDetailsPage />
+      </ApprovedCompanyGuard>
+    ),
+  },
+  {
+    path: '/company/jobs/:jobId/edit',
+    element: (
+      <ApprovedCompanyGuard>
+        <CreateJobPage />
+      </ApprovedCompanyGuard>
+    ),
+  },
+  {
+    path: '/candidate/dashboard',
+    element: (
+      <CandidateRouteGuard>
+        <CandidateDashboardPage />
+      </CandidateRouteGuard>
+    ),
+  },
+  {
+    path: '/candidate/jobs/:jobId',
+    element: (
+      <CandidateRouteGuard>
+        <CandidateJobDetailsPage />
+      </CandidateRouteGuard>
+    ),
   },
   {
     path: '*',
