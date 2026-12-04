@@ -507,11 +507,21 @@ describe('Phase 3: Organization Registration', () => {
         updateLegalDetails: vi.fn().mockResolvedValue({ id: 'legal-1', countryCode: 'IN' }),
       };
       const controller = new OrganizationController(mockService as never);
-      const req = { organizationId: 'org-1' } as never;
+      const req = {
+        organizationId: 'org-1',
+        organizationMember: {
+          role: OrganizationMemberRole.OWNER,
+          isActive: true,
+        },
+      } as never;
 
       const meRes = await controller.getMyOrganization(req);
       expect(mockService.getMyOrganization).toHaveBeenCalledWith('org-1');
       expect(meRes.id).toBe('org-1');
+      expect(meRes.membership).toEqual({
+        role: OrganizationMemberRole.OWNER,
+        isActive: true,
+      });
 
       const profileRes = await controller.updateProfile(req, companyUser, {
         legalName: 'Acme',
