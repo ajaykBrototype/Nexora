@@ -107,7 +107,17 @@ export const LandingHero: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
                 <div className="sm:col-span-7">
                   <Link
-                    to="/register"
+                    to={`/candidate/dashboard?${new URLSearchParams({
+                      ...(jobTitle.trim() ? { search: jobTitle.trim() } : {}),
+                      ...(location.trim() ? { location: location.trim() } : {}),
+                      ...(jobType && jobType !== 'Job Type'
+                        ? {
+                            employmentType: jobType
+                              .toUpperCase()
+                              .replace(/[\s-]+/g, '_'),
+                          }
+                        : {}),
+                    }).toString()}`}
                     className="w-full h-10 flex items-center justify-center gap-2 rounded-xl bg-[#00F5A0] hover:bg-[#00df90] text-[#0b0f17] font-bold text-xs transition-all shadow-glow-emerald"
                   >
                     <span>Search Jobs</span>

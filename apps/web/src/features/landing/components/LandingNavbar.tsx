@@ -59,36 +59,50 @@ export const LandingNavbar: React.FC = () => {
         </Link>
 
         {/* Desktop Navigation Links */}
-        <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-slate-300">
-          <a
-            href="#explore-roles"
-            className="hover:text-[#00F5A0] transition-colors"
-          >
-            Explore Roles
-          </a>
-          <a
-            href="#categories"
-            className="hover:text-[#00F5A0] transition-colors"
-          >
-            Categories
-          </a>
-          <a
-            href="#companies"
-            className="hover:text-[#00F5A0] transition-colors"
-          >
-            Companies
-          </a>
-          <a
-            href="#ai-copilot"
-            className="hover:text-[#00F5A0] transition-colors flex items-center gap-1.5"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[#00F5A0]" />
-            <span>AI Match</span>
-            <span className="bg-[#00F5A0]/10 border border-[#00F5A0]/30 text-[#00F5A0] text-[9px] font-mono px-1 py-0.2 rounded">
-              v2.0
-            </span>
-          </a>
-        </nav>
+        {isAuthenticated && user?.accountType === AccountType.CANDIDATE ? (
+          <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-slate-300">
+            <Link to="/" className="hover:text-[#00F5A0] transition-colors">
+              Home
+            </Link>
+            <Link
+              to="/candidate/dashboard"
+              className="hover:text-[#00F5A0] transition-colors"
+            >
+              Dashboard
+            </Link>
+          </nav>
+        ) : (
+          <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-slate-300">
+            <a
+              href="#explore-roles"
+              className="hover:text-[#00F5A0] transition-colors"
+            >
+              Explore Roles
+            </a>
+            <a
+              href="#categories"
+              className="hover:text-[#00F5A0] transition-colors"
+            >
+              Categories
+            </a>
+            <a
+              href="#companies"
+              className="hover:text-[#00F5A0] transition-colors"
+            >
+              Companies
+            </a>
+            <a
+              href="#ai-copilot"
+              className="hover:text-[#00F5A0] transition-colors flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#00F5A0]" />
+              <span>AI Match</span>
+              <span className="bg-[#00F5A0]/10 border border-[#00F5A0]/30 text-[#00F5A0] text-[9px] font-mono px-1 py-0.2 rounded">
+                v2.0
+              </span>
+            </a>
+          </nav>
+        )}
 
         {/* Auth CTA or Profile Pill */}
         <div className="hidden sm:flex items-center gap-3">
