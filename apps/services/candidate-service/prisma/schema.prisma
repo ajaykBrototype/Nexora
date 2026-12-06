@@ -1,3 +1,4 @@
+
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -5,4 +6,180 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum ProficiencyLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+enum WorkMode {
+  ONSITE
+  REMOTE
+  HYBRID
+  ANY
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERNSHIP
+  FREELANCE
+}
+
+model CandidateProfile {
+  id                  String            @id @default(uuid()) @db.Uuid
+  identityUserId      String            @unique @db.Uuid
+  headline            String?           @db.VarChar(160)
+  professionalSummary String?           @db.Text
+  phone               String?           @db.VarChar(20)
+  location            String?           @db.VarChar(160)
+  profileImageUrl     String?           @db.Text
+  visibility          ProfileVisibility @default(PRIVATE)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  skills              CandidateSkill[]
+  education           Education[]
+  experiences         Experience[]
+  projects            Project[]
+  certifications      Certification[]
+  resumes             CandidateResume[]
+  preferences         CandidatePreference?
+
+  @@index([visibility])
+  @@map("candidate_profiles")
+}
+
+model CandidateSkill {
+  id          String           @id @default(uuid()) @db.Uuid
+  profileId   String           @db.Uuid
+  name        String           @db.VarChar(100)
+  proficiency ProficiencyLevel?
+  yearsOfExperience Float?
+  createdAt   DateTime         @default(now())
+
+  profile     CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, name])
+  @@index([profileId])
+  @@map("candidate_skills")
+}
+
+model Education {
+  id             String   @id @default(uuid()) @db.Uuid
+  profileId      String   @db.Uuid
+  institution    String   @db.VarChar(180)
+  degree         String   @db.VarChar(120)
+  fieldOfStudy   String?  @db.VarChar(160)
+  startDate      DateTime?
+  endDate        DateTime?
+  grade          String?  @db.VarChar(50)
+  description    String?  @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  profile        CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("education")
+}
+
+model Experience {
+  id             String         @id @default(uuid()) @db.Uuid
+  profileId      String         @db.Uuid
+  company        String         @db.VarChar(180)
+  jobTitle       String         @db.VarChar(160)
+  employmentType EmploymentType?
+  location       String?        @db.VarChar(160)
+  startDate      DateTime
+  endDate        DateTime?
+  isCurrent      Boolean        @default(false)
+  description    String?        @db.Text
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  profile        CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("experiences")
+}
+
+model Project {
+  id          String   @id @default(uuid()) @db.Uuid
+  profileId   String   @db.Uuid
+  title       String   @db.VarChar(160)
+  description String?  @db.Text
+  projectUrl  String?  @db.Text
+  repositoryUrl String? @db.Text
+  technologies String[] @default([])
+  startDate   DateTime?
+  endDate     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  profile     CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("projects")
+}
+
+model Certification {
+  id             String   @id @default(uuid()) @db.Uuid
+  profileId      String   @db.Uuid
+  name           String   @db.VarChar(180)
+  issuingOrganization String @db.VarChar(180)
+  issueDate      DateTime?
+  expiryDate     DateTime?
+  credentialId   String?  @db.VarChar(120)
+  credentialUrl  String?  @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  profile        CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("certifications")
+}
+
+model CandidateResume {
+  id           String   @id @default(uuid()) @db.Uuid
+  profileId    String   @db.Uuid
+  fileName     String   @db.VarChar(255)
+  fileUrl      String   @db.Text
+  storageKey   String   @db.VarChar(512)
+  mimeType     String   @db.VarChar(100)
+  fileSize     Int
+  isDefault    Boolean  @default(false)
+  uploadedAt   DateTime @default(now())
+
+  profile      CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("candidate_resumes")
+}
+
+model CandidatePreference {
+  id                String   @id @default(uuid()) @db.Uuid
+  profileId         String   @unique @db.Uuid
+  desiredJobTitle   String?  @db.VarChar(160)
+  preferredLocation String?  @db.VarChar(160)
+  workMode          WorkMode @default(ANY)
+  expectedSalaryMin Decimal? @db.Decimal(12, 2)
+  expectedSalaryMax Decimal? @db.Decimal(12, 2)
+  noticePeriodDays  Int?
+  availableToWork   Boolean  @default(true)
+  updatedAt         DateTime @updatedAt
+
+  profile           CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("candidate_preferences")
 }

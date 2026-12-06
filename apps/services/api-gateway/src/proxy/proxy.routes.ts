@@ -10,11 +10,9 @@ export interface ProxyRouteConfig {
   targetUrl: string;
 }
 
-/**
- * Modular route table for downstream microservices.
- * Add new services (Interview, Notification, Talent) here.
- */
-export function getProxyRoutes(configService: ConfigService): ProxyRouteConfig[] {
+export function getProxyRoutes(
+  configService: ConfigService,
+): ProxyRouteConfig[] {
   const identityServiceUrl =
     configService.get<string>('IDENTITY_SERVICE_URL') ||
     'http://localhost:3001';
@@ -26,6 +24,10 @@ export function getProxyRoutes(configService: ConfigService): ProxyRouteConfig[]
   const jobServiceUrl =
     configService.get<string>('JOB_SERVICE_URL') ||
     'http://localhost:3003';
+
+  const candidateServiceUrl =
+    configService.get<string>('CANDIDATE_SERVICE_URL') ||
+    'http://localhost:3004';
 
   return [
     {
@@ -47,6 +49,11 @@ export function getProxyRoutes(configService: ConfigService): ProxyRouteConfig[]
       prefix: '/api/v1/jobs',
       serviceName: 'job-service',
       targetUrl: jobServiceUrl,
+    },
+    {
+      prefix: '/api/v1/candidates',
+      serviceName: 'candidate-service',
+      targetUrl: candidateServiceUrl,
     },
   ];
 }

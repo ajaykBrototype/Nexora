@@ -1,6 +1,6 @@
-import { Module } from '@nestjs/common';
-import { CandidateController } from './candidate.controller.js';
-import { CandidateService } from './candidate.service.js';
+import { Module } from "@nestjs/common";
+import { CandidateController } from "./candidate.controller.js";
+import { CandidateService } from "./candidate.service.js";
 
 @Module({
   controllers: [CandidateController],
