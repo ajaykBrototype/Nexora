@@ -5,6 +5,8 @@ import { AppService } from "./app.service.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { CandidateModule } from "./candidate/candidate.module.js";
 import { AuthModule } from "./auth/auth.module.js";
+import { EducationModule } from "./education/education.module.js";
+import { SkillsModule } from "./skills/skills.module.js";
 
 @Module({
   imports: [
@@ -15,6 +17,8 @@ import { AuthModule } from "./auth/auth.module.js";
     DatabaseModule,
     AuthModule,
     CandidateModule,
+    EducationModule,
+    SkillsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
