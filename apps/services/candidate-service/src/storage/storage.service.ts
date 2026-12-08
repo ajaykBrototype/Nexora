@@ -370,25 +370,22 @@ export class StorageService {
   }
 
   private async readStreamBytes(body: unknown): Promise<Buffer> {
-    if (!body) {
-      return Buffer.alloc(0);
-    }
-
     if (
-      typeof body === "object" &&
-      "transformToByteArray" in body &&
-      typeof (body as { transformToByteArray?: unknown }).transformToByteArray ===
-        "function"
+      !body ||
+      typeof body !== "object" ||
+      !(Symbol.asyncIterator in body) ||
+      typeof (body as { [Symbol.asyncIterator]?: unknown })[
+        Symbol.asyncIterator
+      ] !== "function"
     ) {
-      const bytes = await (
-        body as { transformToByteArray: () => Promise<Uint8Array> }
-      ).transformToByteArray();
-      return Buffer.from(bytes);
+      throw new InternalServerErrorException(
+        "Unsupported storage response stream",
+      );
     }
 
+    const maxBytes = PDF_MAGIC_BYTES.length;
     const chunks: Buffer[] = [];
     let totalBytes = 0;
-    const maxBytes = PDF_MAGIC_BYTES.length;
     const stream = body as AsyncIterable<Uint8Array | string> & {
       destroy?: () => void;
     };

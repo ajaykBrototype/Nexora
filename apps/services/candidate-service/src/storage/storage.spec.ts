@@ -308,22 +308,23 @@ describe("StorageService", () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  const makeAsyncBody = (data: string) => ({
+    destroy: vi.fn(),
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from(data);
+    },
+  });
+
   it("validates PDF magic bytes and rejects invalid signatures", async () => {
     s3Client.send.mockResolvedValue({
-      Body: {
-        transformToByteArray: vi
-          .fn()
-          .mockResolvedValue(Buffer.from("%PDF-1.7")),
-      },
+      Body: makeAsyncBody("%PDF-1.7"),
     });
     await expect(
       service.verifyPdfSignature("staging/1.pdf", "v1"),
     ).resolves.toBeUndefined();
 
     s3Client.send.mockResolvedValue({
-      Body: {
-        transformToByteArray: vi.fn().mockResolvedValue(Buffer.from("PK\x03\x04")),
-      },
+      Body: makeAsyncBody("PK\x03\x04"),
     });
     await expect(
       service.verifyPdfSignature("staging/1.pdf", "v1"),
@@ -338,11 +339,7 @@ describe("StorageService", () => {
         VersionId: "v-stage-1",
       })
       .mockResolvedValueOnce({
-        Body: {
-          transformToByteArray: vi
-            .fn()
-            .mockResolvedValue(Buffer.from("%PDF-")),
-        },
+        Body: makeAsyncBody("%PDF-"),
       })
       .mockResolvedValueOnce({
         VersionId: "v-final-1",
@@ -442,9 +439,7 @@ describe("StorageService", () => {
         VersionId: "v-stage-1",
       })
       .mockResolvedValueOnce({
-        Body: {
-          transformToByteArray: vi.fn().mockResolvedValue(Buffer.from("%PDF-")),
-        },
+        Body: makeAsyncBody("%PDF-"),
       })
       .mockResolvedValueOnce({});
 
@@ -485,9 +480,7 @@ describe("StorageService", () => {
         VersionId: "v+1",
       })
       .mockResolvedValueOnce({
-        Body: {
-          transformToByteArray: vi.fn().mockResolvedValue(Buffer.from("%PDF-")),
-        },
+        Body: makeAsyncBody("%PDF-"),
       })
       .mockResolvedValueOnce({ VersionId: "v-final" });
 
@@ -521,5 +514,17 @@ describe("StorageService", () => {
         MAX_DOWNLOAD_EXPIRY_SECONDS + 1,
       ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it("rejects unsupported non-AsyncIterable response bodies without calling transformToByteArray", async () => {
+    const transformToByteArray = vi.fn();
+    s3Client.send.mockResolvedValueOnce({
+      Body: { transformToByteArray },
+    });
+
+    await expect(
+      service.verifyPdfSignature("staging/1.pdf", "v1"),
+    ).rejects.toThrow(InternalServerErrorException);
+    expect(transformToByteArray).not.toHaveBeenCalled();
   });
 });
