@@ -35,6 +35,13 @@ enum EmploymentType {
   FREELANCE
 }
 
+enum ResumeUploadStatus {
+  PENDING
+  COMPLETED
+  EXPIRED
+  FAILED
+}
+
 model CandidateProfile {
   id                  String            @id @default(uuid()) @db.Uuid
   identityUserId      String            @unique @db.Uuid
@@ -52,8 +59,9 @@ model CandidateProfile {
   experiences         Experience[]
   projects            Project[]
   certifications      Certification[]
-  resumes             CandidateResume[]
-  preferences         CandidatePreference?
+  resumes              CandidateResume[]
+  resumeUploadSessions ResumeUploadSession[]
+  preferences          CandidatePreference?
 
   @@index([visibility])
   @@map("candidate_profiles")
@@ -151,19 +159,48 @@ model Certification {
 }
 
 model CandidateResume {
-  id           String   @id @default(uuid()) @db.Uuid
-  profileId    String   @db.Uuid
-  fileName     String   @db.VarChar(255)
-  storageKey   String   @db.VarChar(512)
-  mimeType     String   @db.VarChar(100)
-  fileSize     Int
-  isDefault    Boolean  @default(false)
-  uploadedAt   DateTime @default(now())
+  id              String               @id @default(uuid()) @db.Uuid
+  profileId       String               @db.Uuid
+  uploadSessionId String?              @unique @db.Uuid
+  fileName        String               @db.VarChar(255)
+  storageKey      String               @unique @db.VarChar(512)
+  storageVersionId String?             @db.VarChar(1024)
+  mimeType        String               @db.VarChar(100)
+  fileSize        Int
+  isDefault       Boolean              @default(false)
+  uploadedAt      DateTime             @default(now())
 
-  profile      CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  profile         CandidateProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  uploadSession   ResumeUploadSession? @relation(fields: [uploadSessionId, profileId], references: [id, profileId], onDelete: Restrict)
 
+  @@unique([uploadSessionId, profileId])
   @@index([profileId])
+  @@index([profileId, isDefault])
   @@map("candidate_resumes")
+}
+
+model ResumeUploadSession {
+  id          String             @id @default(uuid()) @db.Uuid
+  profileId   String             @db.Uuid
+  fileName    String             @db.VarChar(255)
+  stagingKey  String             @unique @db.VarChar(512)
+  stagingVersionId String?       @db.VarChar(1024)
+  mimeType    String             @db.VarChar(100)
+  fileSize    Int
+  status      ResumeUploadStatus @default(PENDING)
+  expiresAt   DateTime
+  completedAt DateTime?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  profile     CandidateProfile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  resume      CandidateResume?
+
+  @@unique([id, profileId])
+  @@index([profileId, status])
+  @@index([status, expiresAt])
+  @@index([profileId, createdAt])
+  @@map("resume_upload_sessions")
 }
 
 model CandidatePreference {

@@ -14,3 +14,11 @@ export interface VerifiedObjectMetadata {
   contentLength: number;
   contentType: string;
 }
+
+export interface VerifiedObjectVersionMetadata extends VerifiedObjectMetadata {
+  versionId: string;
+}
+
+export interface CopiedObjectResult {
+  versionId: string;
+}

@@ -6,6 +6,7 @@ import {
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -270,5 +271,255 @@ describe("StorageService", () => {
         })
         .compile(),
     ).rejects.toThrow(/Missing required AWS S3 configuration/);
+  });
+
+  it("verifies a specific object version and returns metadata", async () => {
+    s3Client.send.mockResolvedValue({
+      ContentLength: 102400,
+      ContentType: "application/pdf",
+      VersionId: "v1-abc",
+    });
+
+    const result = await service.verifyObjectVersion("staging/1.pdf", "v1-abc");
+
+    expect(s3Client.send).toHaveBeenCalledWith(expect.any(HeadObjectCommand));
+    expect(result).toEqual({
+      contentLength: 102400,
+      contentType: "application/pdf",
+      versionId: "v1-abc",
+    });
+  });
+
+  it("rejects missing versionId on version-aware operations", async () => {
+    await expect(
+      service.verifyObjectVersion("staging/1.pdf", "  "),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.verifyPdfSignature("staging/1.pdf", ""),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.copyObjectVersion("staging/1.pdf", "", "final/1.pdf"),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.generateVersionedDownloadUrl("final/1.pdf", "  "),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.deleteObjectVersion("final/1.pdf", ""),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("validates PDF magic bytes and rejects invalid signatures", async () => {
+    s3Client.send.mockResolvedValue({
+      Body: {
+        transformToByteArray: vi
+          .fn()
+          .mockResolvedValue(Buffer.from("%PDF-1.7")),
+      },
+    });
+    await expect(
+      service.verifyPdfSignature("staging/1.pdf", "v1"),
+    ).resolves.toBeUndefined();
+
+    s3Client.send.mockResolvedValue({
+      Body: {
+        transformToByteArray: vi.fn().mockResolvedValue(Buffer.from("PK\x03\x04")),
+      },
+    });
+    await expect(
+      service.verifyPdfSignature("staging/1.pdf", "v1"),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("copies a verified staging object version to final key and returns destination VersionId", async () => {
+    s3Client.send
+      .mockResolvedValueOnce({
+        ContentLength: 2048,
+        ContentType: "application/pdf",
+        VersionId: "v-stage-1",
+      })
+      .mockResolvedValueOnce({
+        Body: {
+          transformToByteArray: vi
+            .fn()
+            .mockResolvedValue(Buffer.from("%PDF-")),
+        },
+      })
+      .mockResolvedValueOnce({
+        VersionId: "v-final-1",
+      });
+
+    const result = await service.copyObjectVersion(
+      "uploads/resumes/p1/s1.pdf",
+      "v-stage-1",
+      "resumes/p1/r1.pdf",
+    );
+
+    expect(result).toEqual({ versionId: "v-final-1" });
+    const copyCmd = s3Client.send.mock.calls[2][0] as CopyObjectCommand;
+    expect(copyCmd).toBeInstanceOf(CopyObjectCommand);
+    expect(copyCmd.input.CopySource).toBe(
+      "test-bucket/uploads/resumes/p1/s1.pdf?versionId=v-stage-1",
+    );
+  });
+
+  it("rejects oversized files before copying", async () => {
+    s3Client.send.mockResolvedValueOnce({
+      ContentLength: MAX_UPLOAD_FILE_SIZE_BYTES + 1,
+      ContentType: "application/pdf",
+      VersionId: "v-stage-1",
+    });
+
+    await expect(
+      service.copyObjectVersion(
+        "uploads/resumes/p1/s1.pdf",
+        "v-stage-1",
+        "resumes/p1/r1.pdf",
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("generates a versioned download URL with exact VersionId", async () => {
+    vi.mocked(getSignedUrl).mockResolvedValue(
+      "https://test-bucket.s3.ap-south-1.amazonaws.com/resumes/p1/r1.pdf?versionId=v-final-1",
+    );
+
+    const url = await service.generateVersionedDownloadUrl(
+      "resumes/p1/r1.pdf",
+      "v-final-1",
+      600,
+    );
+
+    expect(url).toContain("versionId=v-final-1");
+    const cmd = vi.mocked(getSignedUrl).mock.calls[0][1] as GetObjectCommand;
+    expect(cmd.input.VersionId).toBe("v-final-1");
+  });
+
+  it("deletes a specific object version with exact VersionId", async () => {
+    s3Client.send.mockResolvedValue({});
+
+    await expect(
+      service.deleteObjectVersion("resumes/p1/r1.pdf", "v-final-1"),
+    ).resolves.toBeUndefined();
+
+    const cmd = s3Client.send.mock.calls[0][0] as DeleteObjectCommand;
+    expect(cmd).toBeInstanceOf(DeleteObjectCommand);
+    expect(cmd.input.VersionId).toBe("v-final-1");
+  });
+
+  it("maps zero-byte InvalidRange (416) in verifyPdfSignature to BadRequestException", async () => {
+    s3Client.send.mockRejectedValue({
+      name: "InvalidRange",
+      $metadata: { httpStatusCode: 416 },
+    });
+
+    await expect(
+      service.verifyPdfSignature("staging/empty.pdf", "v1"),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("stops reading AsyncIterable stream after 5 bytes and destroys it", async () => {
+    const destroy = vi.fn();
+    const asyncStream = {
+      destroy,
+      async *[Symbol.asyncIterator]() {
+        yield Buffer.from("%PDF-");
+        yield Buffer.from("extra-ignored-bytes");
+      },
+    };
+    s3Client.send.mockResolvedValue({ Body: asyncStream });
+
+    await expect(
+      service.verifyPdfSignature("staging/1.pdf", "v1"),
+    ).resolves.toBeUndefined();
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects copyObjectVersion when destination VersionId is missing", async () => {
+    s3Client.send
+      .mockResolvedValueOnce({
+        ContentLength: 2048,
+        ContentType: "application/pdf",
+        VersionId: "v-stage-1",
+      })
+      .mockResolvedValueOnce({
+        Body: {
+          transformToByteArray: vi.fn().mockResolvedValue(Buffer.from("%PDF-")),
+        },
+      })
+      .mockResolvedValueOnce({});
+
+    await expect(
+      service.copyObjectVersion("staging/1.pdf", "v-stage-1", "final/1.pdf"),
+    ).rejects.toThrow(InternalServerErrorException);
+  });
+
+  it("rejects copyObjectVersion when ContentType is not application/pdf", async () => {
+    s3Client.send.mockResolvedValueOnce({
+      ContentLength: 2048,
+      ContentType: "text/html",
+      VersionId: "v-stage-1",
+    });
+
+    await expect(
+      service.copyObjectVersion("staging/1.pdf", "v-stage-1", "final/1.pdf"),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("maps NoSuchVersion and NoSuchKey to NotFoundException", async () => {
+    s3Client.send.mockRejectedValueOnce({ name: "NoSuchVersion" });
+    await expect(
+      service.verifyObjectVersion("staging/1.pdf", "v-missing"),
+    ).rejects.toThrow(NotFoundException);
+
+    s3Client.send.mockRejectedValueOnce({ name: "NoSuchKey" });
+    await expect(
+      service.verifyPdfSignature("staging/missing.pdf", "v1"),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it("encodes special characters in CopySource", async () => {
+    s3Client.send
+      .mockResolvedValueOnce({
+        ContentLength: 2048,
+        ContentType: "application/pdf",
+        VersionId: "v+1",
+      })
+      .mockResolvedValueOnce({
+        Body: {
+          transformToByteArray: vi.fn().mockResolvedValue(Buffer.from("%PDF-")),
+        },
+      })
+      .mockResolvedValueOnce({ VersionId: "v-final" });
+
+    await service.copyObjectVersion(
+      "uploads/my resume (1).pdf",
+      "v+1",
+      "resumes/1.pdf",
+    );
+
+    const copyCmd = s3Client.send.mock.calls[2][0] as CopyObjectCommand;
+    expect(copyCmd.input.CopySource).toBe(
+      "test-bucket/uploads/my%20resume%20(1).pdf?versionId=v%2B1",
+    );
+  });
+
+  it("sets attachment headers and rejects invalid expiry on generateVersionedDownloadUrl", async () => {
+    vi.mocked(getSignedUrl).mockResolvedValue("https://signed.example/pdf");
+
+    await service.generateVersionedDownloadUrl("final/1.pdf", "v1", 300);
+    const cmd = vi.mocked(getSignedUrl).mock.calls[0][1] as GetObjectCommand;
+    expect(cmd.input.ResponseContentDisposition).toBe("attachment");
+    expect(cmd.input.ResponseContentType).toBe("application/pdf");
+
+    await expect(
+      service.generateVersionedDownloadUrl("final/1.pdf", "v1", 0),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.generateVersionedDownloadUrl(
+        "final/1.pdf",
+        "v1",
+        MAX_DOWNLOAD_EXPIRY_SECONDS + 1,
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });
