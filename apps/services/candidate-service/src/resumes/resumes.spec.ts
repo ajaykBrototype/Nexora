@@ -14,7 +14,10 @@ import { ResumesService } from "./resumes.service.js";
 import { InitiateResumeUploadDto } from "./dto/initiate-resume-upload.dto.js";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard.js";
 import { CandidateRoleGuard } from "../auth/guards/candidate-role.guard.js";
-import { MAX_UPLOAD_FILE_SIZE_BYTES } from "../storage/storage.constants.js";
+import {
+  DEFAULT_DOWNLOAD_EXPIRY_SECONDS,
+  MAX_UPLOAD_FILE_SIZE_BYTES,
+} from "../storage/storage.constants.js";
 import { ResumeUploadStatus } from "../generated/prisma/enums.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import type { StorageService } from "../storage/storage.service.js";
@@ -35,6 +38,9 @@ describe("ResumesModule (Upload Initiation)", () => {
       count: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
       findUnique: ReturnType<typeof vi.fn>;
+      findFirst: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
     };
     resumeUploadSession: {
       count: ReturnType<typeof vi.fn>;
@@ -45,7 +51,11 @@ describe("ResumesModule (Upload Initiation)", () => {
   };
   let prisma: {
     candidateProfile: { findUnique: ReturnType<typeof vi.fn> };
-    candidateResume: { findUnique: ReturnType<typeof vi.fn> };
+    candidateResume: {
+      findUnique: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
+      findFirst: ReturnType<typeof vi.fn>;
+    };
     resumeUploadSession: {
       findFirst: ReturnType<typeof vi.fn>;
       findUnique: ReturnType<typeof vi.fn>;
@@ -59,6 +69,7 @@ describe("ResumesModule (Upload Initiation)", () => {
     getObjectVersionMetadata: ReturnType<typeof vi.fn>;
     copyObjectVersion: ReturnType<typeof vi.fn>;
     deleteObjectVersion: ReturnType<typeof vi.fn>;
+    generateVersionedDownloadUrl: ReturnType<typeof vi.fn>;
   };
   let service: ResumesService;
   let controller: ResumesController;
@@ -70,6 +81,9 @@ describe("ResumesModule (Upload Initiation)", () => {
         count: vi.fn().mockResolvedValue(0),
         create: vi.fn().mockImplementation(async ({ data }) => data),
         findUnique: vi.fn(),
+        findFirst: vi.fn(),
+        update: vi.fn().mockImplementation(async ({ data }) => data),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       resumeUploadSession: {
         count: vi.fn().mockResolvedValue(0),
@@ -84,6 +98,8 @@ describe("ResumesModule (Upload Initiation)", () => {
       },
       candidateResume: {
         findUnique: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
+        findFirst: vi.fn(),
       },
       resumeUploadSession: {
         findFirst: vi.fn(),
@@ -107,6 +123,9 @@ describe("ResumesModule (Upload Initiation)", () => {
         versionId: "v-final-1",
       }),
       deleteObjectVersion: vi.fn().mockResolvedValue(undefined),
+      generateVersionedDownloadUrl: vi
+        .fn()
+        .mockResolvedValue("https://signed.example/resume.pdf?versionId=v1"),
     };
     service = new ResumesService(
       prisma as unknown as PrismaService,
@@ -514,6 +533,102 @@ describe("ResumesModule (Upload Initiation)", () => {
         "v-winner",
         expect.any(String),
       );
+    });
+  });
+
+  describe("Resume Management", () => {
+    const resumeId = "44444444-4444-4444-8444-444444444444";
+
+    it("lists resumes belonging only to the authenticated candidate", async () => {
+      const resumes = [{ id: resumeId, profileId, isDefault: true }];
+      prisma.candidateResume.findMany.mockResolvedValue(resumes);
+
+      const result = await controller.listResumes(candidateUser);
+
+      expect(result).toEqual(resumes);
+      expect(prisma.candidateResume.findMany).toHaveBeenCalledWith({
+        where: { profileId },
+        orderBy: [{ isDefault: "desc" }, { uploadedAt: "desc" }],
+      });
+    });
+
+    it("generates a version-pinned download URL using storageKey and storageVersionId", async () => {
+      prisma.candidateResume.findFirst.mockResolvedValue({
+        id: resumeId,
+        profileId,
+        storageKey: `resumes/${profileId}/${resumeId}.pdf`,
+        storageVersionId: "v-final-1",
+      });
+
+      const result = await controller.getDownloadUrl(candidateUser, resumeId);
+
+      expect(storageService.generateVersionedDownloadUrl).toHaveBeenCalledWith(
+        `resumes/${profileId}/${resumeId}.pdf`,
+        "v-final-1",
+        DEFAULT_DOWNLOAD_EXPIRY_SECONDS,
+      );
+      expect(result).toEqual({
+        downloadUrl: "https://signed.example/resume.pdf?versionId=v1",
+        expiresInSeconds: DEFAULT_DOWNLOAD_EXPIRY_SECONDS,
+      });
+    });
+
+    it("throws NotFoundException when downloading a missing or foreign resume", async () => {
+      prisma.candidateResume.findFirst.mockResolvedValue(null);
+
+      await expect(
+        controller.getDownloadUrl(candidateUser, resumeId),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it("rejects download when resume has no stored version ID", async () => {
+      prisma.candidateResume.findFirst.mockResolvedValue({
+        id: resumeId,
+        profileId,
+        storageKey: `resumes/${profileId}/${resumeId}.pdf`,
+        storageVersionId: null,
+      });
+
+      await expect(
+        controller.getDownloadUrl(candidateUser, resumeId),
+      ).rejects.toThrow(BadRequestException);
+      expect(
+        storageService.generateVersionedDownloadUrl,
+      ).not.toHaveBeenCalled();
+    });
+
+    it("switches default resume inside a FOR UPDATE transaction", async () => {
+      tx.candidateResume.findFirst.mockResolvedValue({
+        id: resumeId,
+        profileId,
+        isDefault: false,
+      });
+      tx.candidateResume.update.mockResolvedValue({
+        id: resumeId,
+        profileId,
+        isDefault: true,
+      });
+
+      const result = await controller.setDefaultResume(candidateUser, resumeId);
+
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.candidateResume.updateMany).toHaveBeenCalledWith({
+        where: { profileId, isDefault: true },
+        data: { isDefault: false },
+      });
+      expect(tx.candidateResume.update).toHaveBeenCalledWith({
+        where: { id: resumeId },
+        data: { isDefault: true },
+      });
+      expect(result).toEqual({ id: resumeId, profileId, isDefault: true });
+    });
+
+    it("throws NotFoundException when setting default on a missing or foreign resume", async () => {
+      tx.candidateResume.findFirst.mockResolvedValue(null);
+
+      await expect(
+        controller.setDefaultResume(candidateUser, resumeId),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

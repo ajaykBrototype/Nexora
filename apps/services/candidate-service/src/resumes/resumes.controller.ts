@@ -1,8 +1,10 @@
 import {
   Body,
   Controller,
+  Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   UseGuards,
 } from "@nestjs/common";
@@ -34,5 +36,26 @@ export class ResumesController {
     @Param("sessionId", ParseUUIDPipe) sessionId: string,
   ) {
     return this.resumesService.completeUpload(user, sessionId);
+  }
+
+  @Get()
+  listResumes(@CurrentUser() user: AuthenticatedUser) {
+    return this.resumesService.listResumes(user);
+  }
+
+  @Get(":resumeId/download")
+  getDownloadUrl(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("resumeId", ParseUUIDPipe) resumeId: string,
+  ) {
+    return this.resumesService.getDownloadUrl(user, resumeId);
+  }
+
+  @Patch(":resumeId/default")
+  setDefaultResume(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("resumeId", ParseUUIDPipe) resumeId: string,
+  ) {
+    return this.resumesService.setDefaultResume(user, resumeId);
   }
 }

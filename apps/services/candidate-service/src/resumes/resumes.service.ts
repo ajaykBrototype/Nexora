@@ -9,7 +9,10 @@ import {
 
 import { PrismaService } from "../database/prisma.service.js";
 import { StorageService } from "../storage/storage.service.js";
-import { MAX_UPLOAD_FILE_SIZE_BYTES } from "../storage/storage.constants.js";
+import {
+  DEFAULT_DOWNLOAD_EXPIRY_SECONDS,
+  MAX_UPLOAD_FILE_SIZE_BYTES,
+} from "../storage/storage.constants.js";
 import { ResumeUploadStatus } from "../generated/prisma/enums.js";
 import type { CandidateResume } from "../generated/prisma/client.js";
 import type { AuthenticatedUser } from "../auth/interfaces/jwt-payload.interface.js";
@@ -304,6 +307,96 @@ export class ResumesService {
       });
 
     return txResult.resume;
+  }
+
+  async listResumes(user: AuthenticatedUser) {
+    const profile = await this.prisma.candidateProfile.findUnique({
+      where: { identityUserId: user.userId },
+      select: { id: true },
+    });
+
+    if (!profile) {
+      throw new NotFoundException("Candidate profile not found");
+    }
+
+    return this.prisma.candidateResume.findMany({
+      where: { profileId: profile.id },
+      orderBy: [{ isDefault: "desc" }, { uploadedAt: "desc" }],
+    });
+  }
+
+  async getDownloadUrl(user: AuthenticatedUser, resumeId: string) {
+    const profile = await this.prisma.candidateProfile.findUnique({
+      where: { identityUserId: user.userId },
+      select: { id: true },
+    });
+
+    if (!profile) {
+      throw new NotFoundException("Candidate profile not found");
+    }
+
+    const resume = await this.prisma.candidateResume.findFirst({
+      where: { id: resumeId, profileId: profile.id },
+    });
+
+    if (!resume) {
+      throw new NotFoundException("Resume not found");
+    }
+
+    if (!resume.storageVersionId) {
+      throw new BadRequestException(
+        "Resume does not have a valid stored version ID",
+      );
+    }
+
+    const downloadUrl =
+      await this.storageService.generateVersionedDownloadUrl(
+        resume.storageKey,
+        resume.storageVersionId,
+        DEFAULT_DOWNLOAD_EXPIRY_SECONDS,
+      );
+
+    return {
+      downloadUrl,
+      expiresInSeconds: DEFAULT_DOWNLOAD_EXPIRY_SECONDS,
+    };
+  }
+
+  async setDefaultResume(user: AuthenticatedUser, resumeId: string) {
+    const profile = await this.prisma.candidateProfile.findUnique({
+      where: { identityUserId: user.userId },
+      select: { id: true },
+    });
+
+    if (!profile) {
+      throw new NotFoundException("Candidate profile not found");
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "candidate_profiles" WHERE id = ${profile.id}::uuid FOR UPDATE`;
+
+      const resume = await tx.candidateResume.findFirst({
+        where: { id: resumeId, profileId: profile.id },
+      });
+
+      if (!resume) {
+        throw new NotFoundException("Resume not found");
+      }
+
+      if (resume.isDefault) {
+        return resume;
+      }
+
+      await tx.candidateResume.updateMany({
+        where: { profileId: profile.id, isDefault: true },
+        data: { isDefault: false },
+      });
+
+      return tx.candidateResume.update({
+        where: { id: resume.id },
+        data: { isDefault: true },
+      });
+    });
   }
 
   private async getCompletedResumeOrThrow(sessionId: string) {
