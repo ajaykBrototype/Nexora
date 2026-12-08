@@ -1,4 +1,4 @@
-import { NotFoundException } from "@nestjs/common";
+import { ConflictException, NotFoundException } from "@nestjs/common";
 import { GUARDS_METADATA } from "@nestjs/common/constants.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,7 +17,11 @@ describe("CandidateModule (Profile Completion)", () => {
   };
 
   let prisma: {
-    candidateProfile: { findUnique: ReturnType<typeof vi.fn> };
+    candidateProfile: {
+      findUnique: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
+    };
   };
   let service: CandidateService;
   let controller: CandidateController;
@@ -45,6 +49,8 @@ describe("CandidateModule (Profile Completion)", () => {
     prisma = {
       candidateProfile: {
         findUnique: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
       },
     };
     service = new CandidateService(prisma as unknown as PrismaService);
@@ -216,5 +222,108 @@ describe("CandidateModule (Profile Completion)", () => {
     });
     const certOnly = await controller.getProfileCompletion(candidateUser);
     expect(certOnly.sections.projectsOrCertifications.earned).toBe(5);
+  });
+
+  describe("Candidate Profile CRUD", () => {
+    it("creates a profile associated with authenticated identityUserId", async () => {
+      const created = {
+        id: "profile-1",
+        identityUserId: candidateUser.userId,
+        headline: "Backend Engineer",
+        professionalSummary: "Node.js & NestJS",
+        phone: "+1234567890",
+        location: "Remote",
+        profileImageUrl: "https://example.com/avatar.png",
+      };
+      prisma.candidateProfile.findUnique.mockResolvedValueOnce(null);
+      prisma.candidateProfile.create.mockResolvedValueOnce(created);
+
+      const result = await controller.createProfile(candidateUser, {
+        headline: "Backend Engineer",
+        summary: "Node.js & NestJS",
+        phone: "+1234567890",
+        location: "Remote",
+        profileImageUrl: "https://example.com/avatar.png",
+      });
+
+      expect(result).toEqual(created);
+      expect(prisma.candidateProfile.create).toHaveBeenCalledWith({
+        data: {
+          identityUserId: candidateUser.userId,
+          headline: "Backend Engineer",
+          professionalSummary: "Node.js & NestJS",
+          phone: "+1234567890",
+          location: "Remote",
+          profileImageUrl: "https://example.com/avatar.png",
+        },
+      });
+    });
+
+    it("throws ConflictException when candidate already has a profile", async () => {
+      prisma.candidateProfile.findUnique.mockResolvedValueOnce({
+        id: "profile-1",
+      });
+
+      await expect(
+        controller.createProfile(candidateUser, { headline: "Engineer" }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it("retrieves authenticated candidate profile scoped to identityUserId", async () => {
+      const profile = { id: "profile-1", identityUserId: candidateUser.userId };
+      prisma.candidateProfile.findUnique.mockResolvedValueOnce(profile);
+
+      const result = await controller.getMyProfile(candidateUser);
+
+      expect(result).toEqual(profile);
+      expect(prisma.candidateProfile.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { identityUserId: candidateUser.userId },
+        }),
+      );
+    });
+
+    it("throws NotFoundException when getMyProfile finds no profile", async () => {
+      prisma.candidateProfile.findUnique.mockResolvedValueOnce(null);
+
+      await expect(controller.getMyProfile(candidateUser)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it("updates allowed profile fields scoped to identityUserId", async () => {
+      const updated = {
+        id: "profile-1",
+        identityUserId: candidateUser.userId,
+        headline: "Staff Engineer",
+        professionalSummary: "Updated summary",
+      };
+      prisma.candidateProfile.findUnique.mockResolvedValueOnce({
+        id: "profile-1",
+      });
+      prisma.candidateProfile.update.mockResolvedValueOnce(updated);
+
+      const result = await controller.updateMyProfile(candidateUser, {
+        headline: "Staff Engineer",
+        summary: "Updated summary",
+      });
+
+      expect(result).toEqual(updated);
+      expect(prisma.candidateProfile.update).toHaveBeenCalledWith({
+        where: { identityUserId: candidateUser.userId },
+        data: {
+          headline: "Staff Engineer",
+          professionalSummary: "Updated summary",
+        },
+      });
+    });
+
+    it("throws NotFoundException when updateMyProfile finds no profile", async () => {
+      prisma.candidateProfile.findUnique.mockResolvedValueOnce(null);
+
+      await expect(
+        controller.updateMyProfile(candidateUser, { headline: "Staff" }),
+      ).rejects.toThrow(NotFoundException);
+    });
   });
 });
