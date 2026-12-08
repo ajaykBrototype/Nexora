@@ -60,6 +60,7 @@ describe("ResumesModule (Upload Initiation)", () => {
     resumeUploadSession: {
       findFirst: ReturnType<typeof vi.fn>;
       findUnique: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       updateMany: ReturnType<typeof vi.fn>;
     };
@@ -106,6 +107,7 @@ describe("ResumesModule (Upload Initiation)", () => {
       resumeUploadSession: {
         findFirst: vi.fn(),
         findUnique: vi.fn().mockResolvedValue({ stagingVersionId: "v-stage-1" }),
+        findMany: vi.fn().mockResolvedValue([]),
         update: vi.fn().mockResolvedValue({}),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
@@ -732,6 +734,193 @@ describe("ResumesModule (Upload Initiation)", () => {
       );
       expect(result).toEqual({ message: "Resume deleted successfully" });
       warnSpy.mockRestore();
+    });
+  });
+
+  describe("Expired Upload Session Cleanup", () => {
+    it("queries expired PENDING sessions with a 5-minute grace period and deletes exact staging versions", async () => {
+      const expiredSession = {
+        id: sessionId,
+        profileId,
+        stagingKey: `uploads/resumes/${profileId}/${sessionId}.pdf`,
+        stagingVersionId: "v-stage-1",
+        status: ResumeUploadStatus.PENDING,
+        expiresAt: new Date(Date.now() - 10 * 60_000),
+      };
+      prisma.resumeUploadSession.findMany.mockResolvedValue([expiredSession]);
+      prisma.resumeUploadSession.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.cleanupExpiredUploadSessions();
+
+      expect(prisma.resumeUploadSession.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            status: ResumeUploadStatus.PENDING,
+            expiresAt: { lt: expect.any(Date) },
+          },
+        }),
+      );
+      expect(storageService.deleteObjectVersion).toHaveBeenCalledWith(
+        expiredSession.stagingKey,
+        "v-stage-1",
+      );
+      expect(result).toEqual({
+        processed: 1,
+        expiredCount: 1,
+        cleanedCount: 1,
+        failedCount: 0,
+      });
+    });
+
+    it("skips S3 deletion when atomic PENDING -> EXPIRED transition loses to concurrent completion", async () => {
+      prisma.resumeUploadSession.findMany.mockResolvedValue([
+        {
+          id: sessionId,
+          stagingKey: "uploads/resumes/p1/s1.pdf",
+          stagingVersionId: "v-stage-1",
+        },
+      ]);
+      prisma.resumeUploadSession.updateMany.mockResolvedValue({ count: 0 });
+
+      const result = await service.cleanupExpiredUploadSessions();
+
+      expect(storageService.deleteObjectVersion).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        processed: 1,
+        expiredCount: 0,
+        cleanedCount: 0,
+        failedCount: 0,
+      });
+    });
+
+    it("logs warning and skips S3 deletion when stagingVersionId is null", async () => {
+      prisma.resumeUploadSession.findMany.mockResolvedValue([
+        {
+          id: sessionId,
+          stagingKey: "uploads/resumes/p1/s1.pdf",
+          stagingVersionId: null,
+        },
+      ]);
+      prisma.resumeUploadSession.updateMany.mockResolvedValue({ count: 1 });
+      const warnSpy = vi
+        .spyOn(Logger.prototype, "warn")
+        .mockImplementation(() => undefined);
+
+      const result = await service.cleanupExpiredUploadSessions();
+
+      expect(storageService.deleteObjectVersion).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(sessionId));
+      expect(result).toEqual({
+        processed: 1,
+        expiredCount: 1,
+        cleanedCount: 0,
+        failedCount: 0,
+      });
+      warnSpy.mockRestore();
+    });
+
+    it("continues processing batch and logs error when S3 deletion fails", async () => {
+      prisma.resumeUploadSession.findMany.mockResolvedValue([
+        {
+          id: "s-fail",
+          stagingKey: "uploads/resumes/p1/s-fail.pdf",
+          stagingVersionId: "v-fail",
+        },
+        {
+          id: "s-ok",
+          stagingKey: "uploads/resumes/p1/s-ok.pdf",
+          stagingVersionId: "v-ok",
+        },
+      ]);
+      prisma.resumeUploadSession.updateMany.mockResolvedValue({ count: 1 });
+      storageService.deleteObjectVersion
+        .mockRejectedValueOnce(new InternalServerErrorException("S3 error"))
+        .mockResolvedValueOnce(undefined);
+      const errorSpy = vi
+        .spyOn(Logger.prototype, "error")
+        .mockImplementation(() => undefined);
+
+      const result = await service.cleanupExpiredUploadSessions();
+
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("v-fail"));
+      expect(result).toEqual({
+        processed: 2,
+        expiredCount: 2,
+        cleanedCount: 1,
+        failedCount: 1,
+      });
+      errorSpy.mockRestore();
+    });
+
+    it("initializes and clears the 15-minute cleanup interval on module lifecycle", () => {
+      vi.useFakeTimers();
+      const cleanupSpy = vi
+        .spyOn(service, "cleanupExpiredUploadSessions")
+        .mockResolvedValue({
+          processed: 0,
+          expiredCount: 0,
+          cleanedCount: 0,
+          failedCount: 0,
+        });
+
+      service.onModuleInit();
+      vi.advanceTimersByTime(15 * 60 * 1000);
+      expect(cleanupSpy).toHaveBeenCalledWith(50);
+
+      service.onModuleDestroy();
+      vi.advanceTimersByTime(15 * 60 * 1000);
+      expect(cleanupSpy).toHaveBeenCalledTimes(1);
+
+      cleanupSpy.mockRestore();
+      vi.useRealTimers();
+    });
+
+    it("prevents overlapping scheduled cleanup runs", async () => {
+      let resolveFirst!: () => void;
+      const firstRun = new Promise<{
+        processed: number;
+        expiredCount: number;
+        cleanedCount: number;
+        failedCount: number;
+      }>((resolve) => {
+        resolveFirst = () =>
+          resolve({
+            processed: 0,
+            expiredCount: 0,
+            cleanedCount: 0,
+            failedCount: 0,
+          });
+      });
+
+      const cleanupSpy = vi
+        .spyOn(service, "cleanupExpiredUploadSessions")
+        .mockReturnValueOnce(firstRun);
+
+      const p1 = service.runScheduledCleanup();
+      const p2 = service.runScheduledCleanup();
+
+      expect(cleanupSpy).toHaveBeenCalledTimes(1);
+      resolveFirst();
+      await Promise.all([p1, p2]);
+
+      cleanupSpy.mockRestore();
+    });
+
+    it("catches and logs unexpected errors in runScheduledCleanup without throwing", async () => {
+      const cleanupSpy = vi
+        .spyOn(service, "cleanupExpiredUploadSessions")
+        .mockRejectedValueOnce(new Error("DB timeout"));
+      const errorSpy = vi
+        .spyOn(Logger.prototype, "error")
+        .mockImplementation(() => undefined);
+
+      await expect(service.runScheduledCleanup()).resolves.toBeUndefined();
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining("DB timeout"),
+      );
+
+      cleanupSpy.mockRestore();
+      errorSpy.mockRestore();
     });
   });
 });

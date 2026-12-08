@@ -5,6 +5,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
@@ -21,15 +23,50 @@ import { InitiateResumeUploadDto } from "./dto/initiate-resume-upload.dto.js";
 const MAX_RESUMES_PER_CANDIDATE = 5;
 const MAX_PENDING_SESSIONS_PER_CANDIDATE = 5;
 const UPLOAD_SESSION_TTL_MS = 5 * 60 * 1000;
+const EXPIRY_GRACE_PERIOD_MS = 5 * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 
 @Injectable()
-export class ResumesService {
+export class ResumesService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ResumesService.name);
+  private cleanupTimer: ReturnType<typeof setInterval> | null = null;
+  private isCleanupRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
   ) {}
+
+  onModuleInit(): void {
+    this.cleanupTimer = setInterval(() => {
+      void this.runScheduledCleanup();
+    }, CLEANUP_INTERVAL_MS);
+    this.cleanupTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer);
+      this.cleanupTimer = null;
+    }
+  }
+
+  async runScheduledCleanup(): Promise<void> {
+    if (this.isCleanupRunning) {
+      return;
+    }
+
+    this.isCleanupRunning = true;
+    try {
+      await this.cleanupExpiredUploadSessions(50);
+    } catch (error: unknown) {
+      this.logger.error(
+        `Scheduled expired upload-session cleanup failed: ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
+    } finally {
+      this.isCleanupRunning = false;
+    }
+  }
 
   private sanitizeFileName(rawFileName: string): string {
     const withoutControlChars = Array.from(rawFileName)
@@ -459,6 +496,67 @@ export class ResumesService {
     }
 
     return { message: "Resume deleted successfully" };
+  }
+
+  async cleanupExpiredUploadSessions(batchSize = 50) {
+    const cutoff = new Date(Date.now() - EXPIRY_GRACE_PERIOD_MS);
+
+    const candidates = await this.prisma.resumeUploadSession.findMany({
+      where: {
+        status: ResumeUploadStatus.PENDING,
+        expiresAt: { lt: cutoff },
+      },
+      orderBy: { expiresAt: "asc" },
+      take: batchSize,
+    });
+
+    let expiredCount = 0;
+    let cleanedCount = 0;
+    let failedCount = 0;
+
+    for (const session of candidates) {
+      const transitioned = await this.prisma.resumeUploadSession.updateMany({
+        where: {
+          id: session.id,
+          status: ResumeUploadStatus.PENDING,
+          expiresAt: { lt: cutoff },
+        },
+        data: { status: ResumeUploadStatus.EXPIRED },
+      });
+
+      if (transitioned.count === 0) {
+        continue;
+      }
+
+      expiredCount += 1;
+
+      if (!session.stagingVersionId) {
+        this.logger.warn(
+          `Expired upload session "${session.id}" has null stagingVersionId; skipping S3 deletion for stagingKey="${session.stagingKey}"`,
+        );
+        continue;
+      }
+
+      try {
+        await this.storageService.deleteObjectVersion(
+          session.stagingKey,
+          session.stagingVersionId,
+        );
+        cleanedCount += 1;
+      } catch (error: unknown) {
+        failedCount += 1;
+        this.logger.error(
+          `Failed to clean up staging object for expired session "${session.id}": key="${session.stagingKey}" versionId="${session.stagingVersionId}": ${error instanceof Error ? error.message : "Unknown error"}`,
+        );
+      }
+    }
+
+    return {
+      processed: candidates.length,
+      expiredCount,
+      cleanedCount,
+      failedCount,
+    };
   }
 
   private async getCompletedResumeOrThrow(sessionId: string) {
