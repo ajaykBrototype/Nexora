@@ -41,6 +41,7 @@ describe("ResumesModule (Upload Initiation)", () => {
       findFirst: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       updateMany: ReturnType<typeof vi.fn>;
+      delete: ReturnType<typeof vi.fn>;
     };
     resumeUploadSession: {
       count: ReturnType<typeof vi.fn>;
@@ -84,6 +85,7 @@ describe("ResumesModule (Upload Initiation)", () => {
         findFirst: vi.fn(),
         update: vi.fn().mockImplementation(async ({ data }) => data),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        delete: vi.fn().mockResolvedValue({}),
       },
       resumeUploadSession: {
         count: vi.fn().mockResolvedValue(0),
@@ -629,6 +631,107 @@ describe("ResumesModule (Upload Initiation)", () => {
       await expect(
         controller.setDefaultResume(candidateUser, resumeId),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it("deletes a non-default resume and its exact S3 object version", async () => {
+      tx.candidateResume.findFirst.mockResolvedValue({
+        id: resumeId,
+        profileId,
+        storageKey: `resumes/${profileId}/${resumeId}.pdf`,
+        storageVersionId: "v-final-1",
+        isDefault: false,
+      });
+
+      const result = await controller.deleteResume(candidateUser, resumeId);
+
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.candidateResume.delete).toHaveBeenCalledWith({
+        where: { id: resumeId },
+      });
+      expect(storageService.deleteObjectVersion).toHaveBeenCalledWith(
+        `resumes/${profileId}/${resumeId}.pdf`,
+        "v-final-1",
+      );
+      expect(result).toEqual({ message: "Resume deleted successfully" });
+    });
+
+    it("deletes the default resume and promotes the most recently uploaded remaining resume", async () => {
+      const nextResumeId = "55555555-5555-4555-8555-555555555555";
+      tx.candidateResume.findFirst
+        .mockResolvedValueOnce({
+          id: resumeId,
+          profileId,
+          storageKey: `resumes/${profileId}/${resumeId}.pdf`,
+          storageVersionId: "v-final-1",
+          isDefault: true,
+        })
+        .mockResolvedValueOnce({
+          id: nextResumeId,
+          profileId,
+          isDefault: false,
+        });
+
+      await controller.deleteResume(candidateUser, resumeId);
+
+      expect(tx.candidateResume.update).toHaveBeenCalledWith({
+        where: { id: nextResumeId },
+        data: { isDefault: true },
+      });
+    });
+
+    it("throws NotFoundException when deleting a missing or foreign resume", async () => {
+      tx.candidateResume.findFirst.mockResolvedValue(null);
+
+      await expect(
+        controller.deleteResume(candidateUser, resumeId),
+      ).rejects.toThrow(NotFoundException);
+      expect(storageService.deleteObjectVersion).not.toHaveBeenCalled();
+    });
+
+    it("does not fail API response when S3 deletion fails after DB commit", async () => {
+      tx.candidateResume.findFirst.mockResolvedValue({
+        id: resumeId,
+        profileId,
+        storageKey: `resumes/${profileId}/${resumeId}.pdf`,
+        storageVersionId: "v-final-1",
+        isDefault: false,
+      });
+      storageService.deleteObjectVersion.mockRejectedValueOnce(
+        new InternalServerErrorException("S3 down"),
+      );
+      const loggerSpy = vi
+        .spyOn(Logger.prototype, "error")
+        .mockImplementation(() => undefined);
+
+      const result = await controller.deleteResume(candidateUser, resumeId);
+
+      expect(result).toEqual({ message: "Resume deleted successfully" });
+      expect(loggerSpy).toHaveBeenCalledWith(
+        expect.stringContaining("v-final-1"),
+      );
+      loggerSpy.mockRestore();
+    });
+
+    it("skips S3 deletion and logs warning when storageVersionId is null", async () => {
+      tx.candidateResume.findFirst.mockResolvedValue({
+        id: resumeId,
+        profileId,
+        storageKey: `resumes/${profileId}/${resumeId}.pdf`,
+        storageVersionId: null,
+        isDefault: false,
+      });
+      const warnSpy = vi
+        .spyOn(Logger.prototype, "warn")
+        .mockImplementation(() => undefined);
+
+      const result = await controller.deleteResume(candidateUser, resumeId);
+
+      expect(storageService.deleteObjectVersion).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining(`resumes/${profileId}/${resumeId}.pdf`),
+      );
+      expect(result).toEqual({ message: "Resume deleted successfully" });
+      warnSpy.mockRestore();
     });
   });
 });

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -57,5 +58,13 @@ export class ResumesController {
     @Param("resumeId", ParseUUIDPipe) resumeId: string,
   ) {
     return this.resumesService.setDefaultResume(user, resumeId);
+  }
+
+  @Delete(":resumeId")
+  deleteResume(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("resumeId", ParseUUIDPipe) resumeId: string,
+  ) {
+    return this.resumesService.deleteResume(user, resumeId);
   }
 }

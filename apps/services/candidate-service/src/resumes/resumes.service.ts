@@ -399,6 +399,68 @@ export class ResumesService {
     });
   }
 
+  async deleteResume(user: AuthenticatedUser, resumeId: string) {
+    const profile = await this.prisma.candidateProfile.findUnique({
+      where: { identityUserId: user.userId },
+      select: { id: true },
+    });
+
+    if (!profile) {
+      throw new NotFoundException("Candidate profile not found");
+    }
+
+    const deletedResume = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "candidate_profiles" WHERE id = ${profile.id}::uuid FOR UPDATE`;
+
+      const resume = await tx.candidateResume.findFirst({
+        where: { id: resumeId, profileId: profile.id },
+      });
+
+      if (!resume) {
+        throw new NotFoundException("Resume not found");
+      }
+
+      await tx.candidateResume.delete({
+        where: { id: resume.id },
+      });
+
+      if (resume.isDefault) {
+        const nextDefault = await tx.candidateResume.findFirst({
+          where: { profileId: profile.id },
+          orderBy: { uploadedAt: "desc" },
+        });
+
+        if (nextDefault) {
+          await tx.candidateResume.update({
+            where: { id: nextDefault.id },
+            data: { isDefault: true },
+          });
+        }
+      }
+
+      return resume;
+    });
+
+    if (!deletedResume.storageVersionId) {
+      this.logger.warn(
+        `Deleted resume "${deletedResume.id}" has null storageVersionId; skipping S3 deletion for key="${deletedResume.storageKey}"`,
+      );
+    } else {
+      try {
+        await this.storageService.deleteObjectVersion(
+          deletedResume.storageKey,
+          deletedResume.storageVersionId,
+        );
+      } catch (error: unknown) {
+        this.logger.error(
+          `S3 deletion failed after DB commit: key="${deletedResume.storageKey}" versionId="${deletedResume.storageVersionId}": ${error instanceof Error ? error.message : "Unknown error"}`,
+        );
+      }
+    }
+
+    return { message: "Resume deleted successfully" };
+  }
+
   private async getCompletedResumeOrThrow(sessionId: string) {
     const existingResume = await this.prisma.candidateResume.findUnique({
       where: { uploadSessionId: sessionId },
