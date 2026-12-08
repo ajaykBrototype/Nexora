@@ -185,6 +185,41 @@ export class StorageService {
     }
   }
 
+  async getObjectVersionMetadata(
+    key: string,
+  ): Promise<VerifiedObjectVersionMetadata> {
+    const objectKey = this.assertValidKey(key);
+
+    try {
+      const response = await this.s3Client.send(
+        new HeadObjectCommand({
+          Bucket: this.config.bucket,
+          Key: objectKey,
+        }),
+      );
+
+      if (!response.VersionId) {
+        throw new Error("Missing VersionId in HeadObject response");
+      }
+
+      return {
+        contentLength: response.ContentLength ?? 0,
+        contentType: response.ContentType ?? "application/octet-stream",
+        versionId: response.VersionId,
+      };
+    } catch (error: unknown) {
+      if (this.isNotFoundError(error)) {
+        throw new NotFoundException("Stored object not found");
+      }
+      this.logger.error(
+        `Failed to get object version metadata for "${objectKey}": ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
+      throw new InternalServerErrorException(
+        "Failed to get stored object metadata",
+      );
+    }
+  }
+
   async verifyObjectVersion(
     key: string,
     versionId: string,

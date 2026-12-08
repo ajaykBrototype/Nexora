@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
 
@@ -9,6 +11,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import { StorageService } from "../storage/storage.service.js";
 import { MAX_UPLOAD_FILE_SIZE_BYTES } from "../storage/storage.constants.js";
 import { ResumeUploadStatus } from "../generated/prisma/enums.js";
+import type { CandidateResume } from "../generated/prisma/client.js";
 import type { AuthenticatedUser } from "../auth/interfaces/jwt-payload.interface.js";
 import { InitiateResumeUploadDto } from "./dto/initiate-resume-upload.dto.js";
 
@@ -18,6 +21,8 @@ const UPLOAD_SESSION_TTL_MS = 5 * 60 * 1000;
 
 @Injectable()
 export class ResumesService {
+  private readonly logger = new Logger(ResumesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
@@ -130,6 +135,246 @@ export class ResumesService {
         })
         .catch(() => undefined);
       throw error;
+    }
+  }
+
+  async completeUpload(user: AuthenticatedUser, sessionId: string) {
+    const profile = await this.prisma.candidateProfile.findUnique({
+      where: { identityUserId: user.userId },
+      select: { id: true },
+    });
+
+    if (!profile) {
+      throw new NotFoundException("Candidate profile not found");
+    }
+
+    const session = await this.prisma.resumeUploadSession.findFirst({
+      where: { id: sessionId, profileId: profile.id },
+    });
+
+    if (!session) {
+      throw new NotFoundException("Upload session not found");
+    }
+
+    if (session.status === ResumeUploadStatus.COMPLETED) {
+      return this.getCompletedResumeOrThrow(session.id);
+    }
+
+    if (session.status !== ResumeUploadStatus.PENDING) {
+      throw new ConflictException(
+        `Upload session is already ${session.status.toLowerCase()}`,
+      );
+    }
+
+    const now = new Date();
+    if (now > session.expiresAt) {
+      await this.prisma.resumeUploadSession.updateMany({
+        where: { id: session.id, status: ResumeUploadStatus.PENDING },
+        data: { status: ResumeUploadStatus.EXPIRED },
+      });
+      throw new BadRequestException("Upload session has expired");
+    }
+
+    const stagingVersionId = await this.resolveAndPersistStagingVersionId(
+      session.id,
+      session.stagingKey,
+      session.stagingVersionId,
+    );
+
+    const resumeId = randomUUID();
+    const finalStorageKey = `resumes/${profile.id}/${resumeId}.pdf`;
+    let storageVersionId: string;
+
+    try {
+      const copied = await this.storageService.copyObjectVersion(
+        session.stagingKey,
+        stagingVersionId,
+        finalStorageKey,
+      );
+      storageVersionId = copied.versionId;
+    } catch (error) {
+      if (
+        error instanceof BadRequestException ||
+        error instanceof NotFoundException
+      ) {
+        await this.prisma.resumeUploadSession
+          .updateMany({
+            where: { id: session.id, status: ResumeUploadStatus.PENDING },
+            data: { status: ResumeUploadStatus.FAILED },
+          })
+          .catch(() => undefined);
+      }
+      throw error;
+    }
+
+    let txResult: {
+      alreadyCompleted: boolean;
+      resume: CandidateResume;
+    };
+
+    try {
+      txResult = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "candidate_profiles" WHERE id = ${profile.id}::uuid FOR UPDATE`;
+
+        const currentSession = await tx.resumeUploadSession.findFirst({
+          where: { id: session.id, profileId: profile.id },
+        });
+
+        if (!currentSession) {
+          throw new NotFoundException("Upload session not found");
+        }
+
+        if (currentSession.status === ResumeUploadStatus.COMPLETED) {
+          const existingResume = await tx.candidateResume.findUnique({
+            where: { uploadSessionId: currentSession.id },
+          });
+          if (!existingResume) {
+            throw new ConflictException(
+              "Upload session was completed and the resume was subsequently deleted",
+            );
+          }
+          return { alreadyCompleted: true, resume: existingResume };
+        }
+
+        if (currentSession.status !== ResumeUploadStatus.PENDING) {
+          throw new ConflictException(
+            `Upload session is already ${currentSession.status.toLowerCase()}`,
+          );
+        }
+
+        const commitTime = new Date();
+        if (commitTime > currentSession.expiresAt) {
+          await tx.resumeUploadSession.update({
+            where: { id: currentSession.id },
+            data: { status: ResumeUploadStatus.EXPIRED },
+          });
+          throw new BadRequestException("Upload session has expired");
+        }
+
+        const resumeCount = await tx.candidateResume.count({
+          where: { profileId: profile.id },
+        });
+        if (resumeCount >= MAX_RESUMES_PER_CANDIDATE) {
+          throw new BadRequestException(
+            `Maximum of ${MAX_RESUMES_PER_CANDIDATE} resumes allowed`,
+          );
+        }
+
+        const resume = await tx.candidateResume.create({
+          data: {
+            id: resumeId,
+            profileId: profile.id,
+            uploadSessionId: currentSession.id,
+            fileName: currentSession.fileName,
+            storageKey: finalStorageKey,
+            storageVersionId,
+            mimeType: currentSession.mimeType,
+            fileSize: currentSession.fileSize,
+            isDefault: resumeCount === 0,
+          },
+        });
+
+        await tx.resumeUploadSession.update({
+          where: { id: currentSession.id },
+          data: {
+            status: ResumeUploadStatus.COMPLETED,
+            completedAt: commitTime,
+            stagingVersionId,
+          },
+        });
+
+        return { alreadyCompleted: false, resume };
+      });
+    } catch (error) {
+      await this.compensateCopiedObject(finalStorageKey, storageVersionId);
+      throw error;
+    }
+
+    if (txResult.alreadyCompleted) {
+      await this.compensateCopiedObject(finalStorageKey, storageVersionId);
+      return txResult.resume;
+    }
+
+    await this.storageService
+      .deleteObjectVersion(session.stagingKey, stagingVersionId)
+      .catch((err: unknown) => {
+        this.logger.warn(
+          `Failed to delete staging object "${session.stagingKey}" (version "${stagingVersionId}"): ${err instanceof Error ? err.message : "Unknown error"}`,
+        );
+      });
+
+    return txResult.resume;
+  }
+
+  private async getCompletedResumeOrThrow(sessionId: string) {
+    const existingResume = await this.prisma.candidateResume.findUnique({
+      where: { uploadSessionId: sessionId },
+    });
+    if (!existingResume) {
+      throw new ConflictException(
+        "Upload session was completed and the resume was subsequently deleted",
+      );
+    }
+    return existingResume;
+  }
+
+  private async resolveAndPersistStagingVersionId(
+    sessionId: string,
+    stagingKey: string,
+    persistedVersionId: string | null,
+  ): Promise<string> {
+    if (persistedVersionId) {
+      return persistedVersionId;
+    }
+
+    try {
+      const metadata =
+        await this.storageService.getObjectVersionMetadata(stagingKey);
+
+      await this.prisma.resumeUploadSession.updateMany({
+        where: {
+          id: sessionId,
+          status: ResumeUploadStatus.PENDING,
+          stagingVersionId: null,
+        },
+        data: { stagingVersionId: metadata.versionId },
+      });
+
+      const persisted = await this.prisma.resumeUploadSession.findUnique({
+        where: { id: sessionId },
+        select: { stagingVersionId: true },
+      });
+
+      if (!persisted?.stagingVersionId) {
+        throw new ConflictException(
+          "Upload session staging version could not be persisted",
+        );
+      }
+
+      return persisted.stagingVersionId;
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        await this.prisma.resumeUploadSession
+          .updateMany({
+            where: { id: sessionId, status: ResumeUploadStatus.PENDING },
+            data: { status: ResumeUploadStatus.FAILED },
+          })
+          .catch(() => undefined);
+      }
+      throw error;
+    }
+  }
+
+  private async compensateCopiedObject(
+    storageKey: string,
+    versionId: string,
+  ): Promise<void> {
+    try {
+      await this.storageService.deleteObjectVersion(storageKey, versionId);
+    } catch (error: unknown) {
+      this.logger.error(
+        `Compensation failed: orphaned S3 object key="${storageKey}" versionId="${versionId}": ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
     }
   }
 }

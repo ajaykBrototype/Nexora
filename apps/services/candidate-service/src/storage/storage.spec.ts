@@ -527,4 +527,35 @@ describe("StorageService", () => {
     ).rejects.toThrow(InternalServerErrorException);
     expect(transformToByteArray).not.toHaveBeenCalled();
   });
+
+  it("getObjectVersionMetadata returns VersionId, ContentLength, and ContentType, rejects missing VersionId, and maps 404 to NotFoundException", async () => {
+    s3Client.send.mockResolvedValueOnce({
+      ContentLength: 4096,
+      ContentType: "application/pdf",
+      VersionId: "v-head-1",
+    });
+    await expect(
+      service.getObjectVersionMetadata("uploads/1.pdf"),
+    ).resolves.toEqual({
+      contentLength: 4096,
+      contentType: "application/pdf",
+      versionId: "v-head-1",
+    });
+
+    s3Client.send.mockResolvedValueOnce({
+      ContentLength: 4096,
+      ContentType: "application/pdf",
+    });
+    await expect(
+      service.getObjectVersionMetadata("uploads/1.pdf"),
+    ).rejects.toThrow(InternalServerErrorException);
+
+    s3Client.send.mockRejectedValueOnce({
+      name: "NotFound",
+      $metadata: { httpStatusCode: 404 },
+    });
+    await expect(
+      service.getObjectVersionMetadata("uploads/missing.pdf"),
+    ).rejects.toThrow(NotFoundException);
+  });
 });

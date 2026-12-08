@@ -1,4 +1,11 @@
-import { Body, Controller, Post, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from "@nestjs/common";
 
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard.js";
 import { CandidateRoleGuard } from "../auth/guards/candidate-role.guard.js";
@@ -19,5 +26,13 @@ export class ResumesController {
     @Body() dto: InitiateResumeUploadDto,
   ) {
     return this.resumesService.initiateUpload(user, dto);
+  }
+
+  @Post("upload/:sessionId/complete")
+  completeUpload(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("sessionId", ParseUUIDPipe) sessionId: string,
+  ) {
+    return this.resumesService.completeUpload(user, sessionId);
   }
 }
