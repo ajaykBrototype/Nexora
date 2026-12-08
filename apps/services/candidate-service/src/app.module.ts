@@ -12,6 +12,7 @@ import { ProjectsModule } from "./projects/projects.module.js";
 import { CertificationsModule } from "./certifications/certifications.module.js";
 import { StorageModule } from "./storage/storage.module.js";
 import { ResumesModule } from "./resumes/resumes.module.js";
+import { PreferencesModule } from "./preferences/preferences.module.js";
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { ResumesModule } from "./resumes/resumes.module.js";
     CertificationsModule,
     StorageModule,
     ResumesModule,
+    PreferencesModule,
   ],
   controllers: [AppController],
   providers: [AppService],
