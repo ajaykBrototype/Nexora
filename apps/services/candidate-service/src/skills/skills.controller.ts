@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from "@nestjs/common";
 
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard.js";
 import { CandidateRoleGuard } from "../auth/guards/candidate-role.guard.js";
@@ -28,14 +38,17 @@ export class SkillsController {
   @Patch(":skillId")
   updateSkill(
     @CurrentUser() user: AuthenticatedUser,
-    @Param("skillId") skillId: string,
+    @Param("skillId", ParseUUIDPipe) skillId: string,
     @Body() dto: UpdateCandidateSkillDto,
   ) {
     return this.skillsService.updateSkill(user, skillId, dto);
   }
 
   @Delete(":skillId")
-  deleteSkill(@CurrentUser() user: AuthenticatedUser, @Param("skillId") skillId: string) {
+  deleteSkill(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("skillId", ParseUUIDPipe) skillId: string,
+  ) {
     return this.skillsService.deleteSkill(user, skillId);
   }
 }
