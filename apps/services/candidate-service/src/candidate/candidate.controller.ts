@@ -26,6 +26,11 @@ export class CandidateController {
     return this.candidateService.getMyProfile(user);
   }
 
+  @Get("profile/completion")
+  getProfileCompletion(@CurrentUser() user: AuthenticatedUser) {
+    return this.candidateService.getProfileCompletion(user);
+  }
+
   @Patch("profile/me")
   updateMyProfile(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateCandidateProfileDto) {
     return this.candidateService.updateMyProfile(user, dto);
