@@ -238,4 +238,32 @@ describe("EducationModule", () => {
     ).toThrow(ForbiddenException);
     expect(guard.canActivate(makeContext(candidateUser))).toBe(true);
   });
+
+  it("clears fieldOfStudy, grade, and description with null and trims strings on update", async () => {
+    const existing = {
+      id: educationId,
+      profileId,
+      institution: "MIT",
+      degree: "B.Tech",
+      startDate: new Date("2020-08-01"),
+      endDate: new Date("2024-05-01"),
+    };
+    prisma.education.findFirst.mockResolvedValue(existing);
+    prisma.education.update.mockResolvedValue(existing);
+
+    await controller.update(candidateUser, educationId, {
+      fieldOfStudy: null as unknown as string,
+      grade: " 9.8 ",
+      description: null as unknown as string,
+    });
+
+    expect(prisma.education.update).toHaveBeenCalledWith({
+      where: { id: educationId },
+      data: {
+        fieldOfStudy: null,
+        grade: "9.8",
+        description: null,
+      },
+    });
+  });
 });

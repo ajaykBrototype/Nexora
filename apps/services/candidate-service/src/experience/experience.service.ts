@@ -32,6 +32,13 @@ export class ExperienceService {
     }
   }
 
+  private trimNullable(
+    value: string | null | undefined,
+  ): string | null | undefined {
+    if (value === undefined) return undefined;
+    return value === null ? null : value.trim();
+  }
+
   async create(user: AuthenticatedUser, dto: CreateExperienceDto) {
     const profileId = await this.getProfileId(user.userId);
 
@@ -126,14 +133,16 @@ export class ExperienceService {
         ...(dto.employmentType !== undefined && {
           employmentType: dto.employmentType,
         }),
-        ...(dto.location !== undefined && { location: dto.location.trim() }),
+        ...(dto.location !== undefined && {
+          location: this.trimNullable(dto.location),
+        }),
         ...(dto.startDate !== undefined && { startDate }),
         ...((dto.endDate !== undefined || dto.currentlyWorking !== undefined) && {
           endDate,
         }),
         ...(dto.currentlyWorking !== undefined && { isCurrent }),
         ...(dto.description !== undefined && {
-          description: dto.description.trim(),
+          description: this.trimNullable(dto.description),
         }),
       },
     });

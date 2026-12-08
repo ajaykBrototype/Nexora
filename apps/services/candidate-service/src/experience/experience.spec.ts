@@ -339,4 +339,31 @@ describe("ExperienceModule", () => {
       data: { location: "Hybrid" },
     });
   });
+
+  it("clears location and description with null and trims strings on update", async () => {
+    const existing = {
+      id: experienceId,
+      profileId,
+      company: "Acme Corp",
+      jobTitle: "Engineer",
+      startDate: new Date("2022-01-01"),
+      endDate: new Date("2024-01-01"),
+      isCurrent: false,
+    };
+    prisma.experience.findFirst.mockResolvedValue(existing);
+    prisma.experience.update.mockResolvedValue(existing);
+
+    await controller.update(candidateUser, experienceId, {
+      location: null as unknown as string,
+      description: " Led backend ",
+    });
+
+    expect(prisma.experience.update).toHaveBeenCalledWith({
+      where: { id: experienceId },
+      data: {
+        location: null,
+        description: "Led backend",
+      },
+    });
+  });
 });

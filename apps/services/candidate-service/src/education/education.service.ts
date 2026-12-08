@@ -32,6 +32,13 @@ export class EducationService {
     }
   }
 
+  private trimNullable(
+    value: string | null | undefined,
+  ): string | null | undefined {
+    if (value === undefined) return undefined;
+    return value === null ? null : value.trim();
+  }
+
   async create(user: AuthenticatedUser, dto: CreateEducationDto) {
     const profileId = await this.getProfileId(user.userId);
 
@@ -109,13 +116,13 @@ export class EducationService {
         }),
         ...(dto.degree !== undefined && { degree: dto.degree.trim() }),
         ...(dto.fieldOfStudy !== undefined && {
-          fieldOfStudy: dto.fieldOfStudy.trim(),
+          fieldOfStudy: this.trimNullable(dto.fieldOfStudy),
         }),
         ...(dto.startDate !== undefined && { startDate }),
         ...((dto.endDate !== undefined || dto.currentlyStudying) && { endDate }),
-        ...(dto.grade !== undefined && { grade: dto.grade.trim() }),
+        ...(dto.grade !== undefined && { grade: this.trimNullable(dto.grade) }),
         ...(dto.description !== undefined && {
-          description: dto.description.trim(),
+          description: this.trimNullable(dto.description),
         }),
       },
     });
