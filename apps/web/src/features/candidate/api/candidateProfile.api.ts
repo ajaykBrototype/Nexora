@@ -247,8 +247,9 @@ export const candidateProfileApi = {
     } catch (err) {
       const detail = err instanceof Error ? err.message : 'Network error';
       throw new Error(
-        `S3 upload failed (${detail}). Verify S3 bucket CORS allows POST from ${window.location.origin}.`,
-      );
+  `S3 upload failed (${detail}). Verify S3 bucket CORS allows POST from ${window.location.origin}.`,
+  { cause: err },
+);
     }
 
     if (!response.ok) {
