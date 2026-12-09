@@ -4,7 +4,7 @@ import {
   LayoutDashboard,
   Building2,
   Users,
-  ShieldCheck,
+  Tag,
   BarChart3,
   Cpu,
   Sliders,
@@ -38,7 +38,7 @@ interface NavItem {
 const navigationItems: NavItem[] = [
   { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard, isImplemented: true },
   { name: 'Organizations', href: '/admin/organizations', icon: Building2, isImplemented: true },
-  { name: 'Verification', href: '/admin/verification', icon: ShieldCheck, badge: 'Active', isImplemented: true },
+  { name: 'Job Categories', href: '/admin/categories', icon: Tag, isImplemented: true },
   { name: 'User Management', href: '/admin/users', icon: Users, isImplemented: false },
   { name: 'Platform Analytics', href: '/admin/analytics', icon: BarChart3, isImplemented: false },
   { name: 'AI Usage & Limits', href: '/admin/ai-usage', icon: Cpu, isImplemented: false },

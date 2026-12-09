@@ -27,6 +27,7 @@ import { AdminRouteGuard } from '@/features/admin/components/AdminRouteGuard';
 import { AdminLoginPage } from '@/features/admin/pages/AdminLoginPage';
 import { AdminDashboardPage } from '@/features/admin/pages/AdminDashboardPage';
 import { VerificationDashboardPage } from '@/features/admin/pages/VerificationDashboardPage';
+import { AdminCategoriesPage } from '@/features/admin/pages/AdminCategoriesPage';
 
 export const router = createBrowserRouter([
   {
@@ -54,6 +55,14 @@ export const router = createBrowserRouter([
     element: (
       <AdminRouteGuard>
         <VerificationDashboardPage />
+      </AdminRouteGuard>
+    ),
+  },
+  {
+    path: '/admin/categories',
+    element: (
+      <AdminRouteGuard>
+        <AdminCategoriesPage />
       </AdminRouteGuard>
     ),
   },
