@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Award,
   Briefcase,
@@ -59,6 +60,17 @@ function normalizeExternalUrl(raw?: string | null): string | null {
 }
 
 export const CandidateProfilePage: React.FC = () => {
+  const routerLocation = useLocation();
+  const navigate = useNavigate();
+  const navState = routerLocation.state as {
+    returnTo?: string;
+    applicationDraft?: {
+      selectedResumeId?: string;
+      coverLetter?: string;
+      answers?: Record<string, string>;
+    };
+  } | null;
+
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [completion, setCompletion] = useState<ProfileCompletion | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -209,12 +221,40 @@ export const CandidateProfilePage: React.FC = () => {
     }
   };
 
+  const validateBasicField = (field: 'headline' | 'location' | 'phone' | 'summary', value: string): string => {
+    const trimmed = value.trim();
+    if (field === 'headline') {
+      return trimmed ? '' : 'Professional headline is required.';
+    }
+    if (field === 'location') {
+      return trimmed ? '' : 'Location is required.';
+    }
+    if (field === 'phone') {
+      return /^\d{10}$/.test(value) ? '' : 'Enter a valid 10-digit phone number.';
+    }
+    if (field === 'summary') {
+      if (!trimmed) return 'Professional summary is required.';
+      if (trimmed.length < 20) return 'Professional summary must be at least 20 characters.';
+      return '';
+    }
+    return '';
+  };
+
   const handleSaveAllChanges = async () => {
     if (savingAll || busy) return;
     setSavingAll(true);
     setSaveAllStatus(null);
     setSectionErrors({});
     const errors: Record<string, string> = {};
+
+    const headlineErr = validateBasicField('headline', headline);
+    const locationErr = validateBasicField('location', location);
+    const phoneErr = validateBasicField('phone', phone);
+    const summaryErr = validateBasicField('summary', summary);
+    if (headlineErr) errors.headline = headlineErr;
+    if (locationErr) errors.location = locationErr;
+    if (phoneErr) errors.phone = phoneErr;
+    if (summaryErr) errors.summary = summaryErr;
 
     const min = expectedSalaryMin ? Number(expectedSalaryMin) : null;
     const max = expectedSalaryMax ? Number(expectedSalaryMax) : null;
@@ -235,10 +275,10 @@ export const CandidateProfilePage: React.FC = () => {
     setFieldErrors({});
     try {
       const profilePayload = {
-        headline: headline.trim() || undefined,
-        summary: summary.trim() || undefined,
-        phone: phone.trim() || undefined,
-        location: location.trim() || undefined,
+        headline: headline.trim(),
+        summary: summary.trim(),
+        phone: phone.trim(),
+        location: location.trim(),
       };
       if (profile) {
         await candidateProfileApi.updateMyProfile(profilePayload);
@@ -257,6 +297,13 @@ export const CandidateProfilePage: React.FC = () => {
       });
 
       await refreshProfile(true);
+      if (navState?.returnTo) {
+        navigate(navState.returnTo, {
+          replace: true,
+          state: { applicationDraft: navState.applicationDraft },
+        });
+        return;
+      }
       setSaveAllStatus({ type: 'success', message: 'Changes saved successfully' });
       setTimeout(() => {
         setSaveAllStatus((prev) =>
@@ -581,7 +628,7 @@ export const CandidateProfilePage: React.FC = () => {
 
   return (
     <CandidateLayout>
-      <div className="max-w-5xl mx-auto p-6 space-y-6">
+      <div className="max-w-5xl mx-auto p-6 pb-24 space-y-6">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-white">My Profile</h1>
@@ -634,37 +681,90 @@ export const CandidateProfilePage: React.FC = () => {
               {renderSectionError('basicProfile')}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className={labelClass}>Headline</label>
+                  <label className={labelClass}>Professional Headline *</label>
                   <input
-                    className={inputClass()}
+                    className={inputClass('headline')}
+                    placeholder="e.g. Full Stack Developer"
                     value={headline}
-                    onChange={(e) => setHeadline(e.target.value)}
+                    onChange={(e) => {
+                      setHeadline(e.target.value);
+                      if (fieldErrors.headline) {
+                        setFieldErrors((prev) => ({ ...prev, headline: '' }));
+                      }
+                    }}
+                    onBlur={() =>
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        headline: validateBasicField('headline', headline),
+                      }))
+                    }
                   />
+                  {renderFieldError('headline')}
                 </div>
                 <div>
-                  <label className={labelClass}>Location</label>
+                  <label className={labelClass}>Location *</label>
                   <input
-                    className={inputClass()}
+                    className={inputClass('location')}
+                    placeholder="e.g. Bengaluru, India"
                     value={location}
-                    onChange={(e) => setLocation(e.target.value)}
+                    onChange={(e) => {
+                      setLocation(e.target.value);
+                      if (fieldErrors.location) {
+                        setFieldErrors((prev) => ({ ...prev, location: '' }));
+                      }
+                    }}
+                    onBlur={() =>
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        location: validateBasicField('location', location),
+                      }))
+                    }
                   />
+                  {renderFieldError('location')}
                 </div>
                 <div>
-                  <label className={labelClass}>Phone</label>
+                  <label className={labelClass}>Phone Number *</label>
                   <input
-                    className={inputClass()}
+                    className={inputClass('phone')}
+                    placeholder="10-digit mobile number"
+                    maxLength={10}
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (fieldErrors.phone) {
+                        setFieldErrors((prev) => ({ ...prev, phone: '' }));
+                      }
+                    }}
+                    onBlur={() =>
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        phone: validateBasicField('phone', phone),
+                      }))
+                    }
                   />
+                  {renderFieldError('phone')}
                 </div>
                 <div className="md:col-span-2">
-                  <label className={labelClass}>Professional Summary</label>
+                  <label className={labelClass}>Professional Summary *</label>
                   <textarea
-                    className={inputClass()}
+                    className={inputClass('summary')}
                     rows={3}
+                    placeholder="Summarize your experience and key skills (min 20 characters)"
                     value={summary}
-                    onChange={(e) => setSummary(e.target.value)}
+                    onChange={(e) => {
+                      setSummary(e.target.value);
+                      if (fieldErrors.summary) {
+                        setFieldErrors((prev) => ({ ...prev, summary: '' }));
+                      }
+                    }}
+                    onBlur={() =>
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        summary: validateBasicField('summary', summary),
+                      }))
+                    }
                   />
+                  {renderFieldError('summary')}
                 </div>
               </div>
             </section>

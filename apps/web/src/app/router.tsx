@@ -17,6 +17,8 @@ import { JobDetailsPage } from '@/features/jobs/pages/JobDetailsPage';
 import { CandidateDashboardPage } from '@/features/candidate/pages/CandidateDashboardPage';
 import { CandidateJobDetailsPage } from '@/features/candidate/pages/CandidateJobDetailsPage';
 import { CandidateProfilePage } from '@/features/candidate/pages/CandidateProfilePage';
+import { CandidateApplyPage } from '@/features/candidate/pages/CandidateApplyPage';
+import { CandidateApplicationsPage } from '@/features/candidate/pages/CandidateApplicationsPage';
 
 import {
   CandidateRouteGuard,
@@ -187,6 +189,22 @@ export const router = createBrowserRouter([
     element: (
       <CandidateRouteGuard>
         <CandidateJobDetailsPage />
+      </CandidateRouteGuard>
+    ),
+  },
+  {
+    path: '/candidate/jobs/:jobId/apply',
+    element: (
+      <CandidateRouteGuard>
+        <CandidateApplyPage />
+      </CandidateRouteGuard>
+    ),
+  },
+  {
+    path: '/candidate/applications',
+    element: (
+      <CandidateRouteGuard>
+        <CandidateApplicationsPage />
       </CandidateRouteGuard>
     ),
   },

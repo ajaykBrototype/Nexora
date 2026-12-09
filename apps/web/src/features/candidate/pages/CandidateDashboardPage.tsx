@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Search,
   MapPin,
@@ -8,6 +8,7 @@ import {
   DollarSign,
   RefreshCw,
   AlertTriangle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ArrowUpDown,
@@ -18,7 +19,11 @@ import type { JobCategory, JobRecord } from '@/features/jobs/types/job.types';
 
 export const CandidateDashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const routerLocation = useLocation();
   const [searchParams] = useSearchParams();
+  const [successMessage, setSuccessMessage] = useState<string | null>(
+    () => (routerLocation.state as { successMessage?: string } | null)?.successMessage ?? null,
+  );
 
   const [jobs, setJobs] = useState<JobRecord[]>([]);
   const [categories, setCategories] = useState<JobCategory[]>([]);
@@ -133,6 +138,21 @@ export const CandidateDashboardPage: React.FC = () => {
         </div>
 
         {/* Search & Filters */}
+        {successMessage && (
+          <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 text-sm text-emerald-300 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{successMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSuccessMessage(null)}
+              className="text-xs text-emerald-400 hover:text-emerald-200"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         <div className="p-4 rounded-2xl bg-[#1B222D] border border-slate-800/80 space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="relative md:col-span-2">

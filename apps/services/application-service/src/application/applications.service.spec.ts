@@ -1,0 +1,695 @@
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from "@nestjs/common";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApplicationsService } from "./applications.service.js";
+import { ApplicationStatus } from "../generated/prisma/enums.js";
+import type { PrismaService } from "../database/prisma.service.js";
+import type { JobClientService } from "../integrations/job-client.service.js";
+import type { CandidateClientService } from "../integrations/candidate-client.service.js";
+
+describe("ApplicationsService", () => {
+  let service: ApplicationsService;
+  let prisma: {
+    application: {
+      findUnique: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
+      findFirst: ReturnType<typeof vi.fn>;
+      count: ReturnType<typeof vi.fn>;
+    };
+    $transaction: ReturnType<typeof vi.fn>;
+  };
+  let tx: {
+    application: {
+      create: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
+      findUniqueOrThrow: ReturnType<typeof vi.fn>;
+    };
+    applicationAnswer: {
+      createMany: ReturnType<typeof vi.fn>;
+      deleteMany: ReturnType<typeof vi.fn>;
+    };
+    applicationStatusHistory: {
+      create: ReturnType<typeof vi.fn>;
+    };
+  };
+  let jobClient: {
+    getPublicJob: ReturnType<typeof vi.fn>;
+  };
+  let candidateClient: {
+    getMyProfile: ReturnType<typeof vi.fn>;
+    getMyResumes: ReturnType<typeof vi.fn>;
+  };
+
+  const userId = "user-111";
+  const accessToken = "Bearer token-123";
+  const profileId = "profile-111";
+  const jobId = "job-111";
+  const organizationId = "org-111";
+  const applicationId = "app-111";
+  const resumeId = "resume-111";
+
+  const mockJob = {
+    id: jobId,
+    organizationId,
+    title: "Backend Engineer",
+    status: "PUBLISHED" as const,
+    allowApplications: true,
+    applicationDeadline: null as string | null,
+    maxApplications: null as number | null,
+    hiringStages: [],
+    screeningQuestions: [],
+  };
+
+  const mockProfile = {
+    id: profileId,
+    identityUserId: userId,
+    headline: "Senior Backend Engineer",
+    location: "Bengaluru, India",
+    phone: "9876543210",
+    professionalSummary: "Experienced NestJS and PostgreSQL engineer.",
+  };
+
+  const mockResume = {
+    id: resumeId,
+    fileName: "resume.pdf",
+    storageKey: "resumes/profile-111/resume.pdf",
+    storageVersionId: "ver-1",
+    isDefault: true,
+  };
+
+  beforeEach(() => {
+    tx = {
+      application: {
+        create: vi.fn(),
+        updateMany: vi.fn(),
+        findUniqueOrThrow: vi.fn(),
+      },
+      applicationAnswer: {
+        createMany: vi.fn(),
+        deleteMany: vi.fn(),
+      },
+      applicationStatusHistory: {
+        create: vi.fn(),
+      },
+    };
+
+    prisma = {
+      application: {
+        findUnique: vi.fn(),
+        findMany: vi.fn(),
+        findFirst: vi.fn(),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      $transaction: vi.fn(async (cb: (client: typeof tx) => Promise<unknown>) =>
+        cb(tx),
+      ),
+    };
+
+    jobClient = {
+      getPublicJob: vi.fn().mockResolvedValue(mockJob),
+    };
+
+    candidateClient = {
+      getMyProfile: vi.fn().mockResolvedValue(mockProfile),
+      getMyResumes: vi.fn().mockResolvedValue([mockResume]),
+    };
+
+    service = new ApplicationsService(
+      prisma as unknown as PrismaService,
+      jobClient as unknown as JobClientService,
+      candidateClient as unknown as CandidateClientService,
+    );
+  });
+
+  describe("createDraft", () => {
+    it("1. creates a draft successfully", async () => {
+      prisma.application.findUnique.mockResolvedValue(null);
+      const createdApp = {
+        id: applicationId,
+        jobId,
+        organizationId,
+        candidateProfileId: profileId,
+        identityUserId: userId,
+        resumeId,
+        resumeFileName: mockResume.fileName,
+        resumeStorageKey: mockResume.storageKey,
+        resumeStorageVersionId: mockResume.storageVersionId,
+        coverLetter: "Hello",
+        status: ApplicationStatus.DRAFT,
+      };
+      const fullApp = { ...createdApp, answers: [], statusHistory: [] };
+      tx.application.create.mockResolvedValue(createdApp);
+      tx.application.findUniqueOrThrow.mockResolvedValue(fullApp);
+
+      const result = await service.createDraft(userId, accessToken, {
+        jobId,
+        resumeId,
+        coverLetter: "Hello",
+      });
+
+      expect(jobClient.getPublicJob).toHaveBeenCalledWith(jobId);
+      expect(candidateClient.getMyProfile).toHaveBeenCalledWith(accessToken);
+      expect(candidateClient.getMyResumes).toHaveBeenCalledWith(accessToken);
+      expect(tx.application.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          jobId,
+          organizationId,
+          candidateProfileId: profileId,
+          identityUserId: userId,
+          resumeId,
+          resumeFileName: mockResume.fileName,
+          resumeStorageKey: mockResume.storageKey,
+          resumeStorageVersionId: mockResume.storageVersionId,
+          coverLetter: "Hello",
+          status: ApplicationStatus.DRAFT,
+        }),
+      });
+      expect(tx.applicationStatusHistory.create).toHaveBeenCalledWith({
+        data: {
+          applicationId,
+          fromStatus: null,
+          toStatus: ApplicationStatus.DRAFT,
+          changedByUserId: userId,
+          note: "Application draft created",
+        },
+      });
+      expect(tx.applicationAnswer.createMany).not.toHaveBeenCalled();
+      expect(result).toEqual(fullApp);
+    });
+
+    it("2. persists initial screening answers when creating a draft", async () => {
+      prisma.application.findUnique.mockResolvedValue(null);
+      tx.application.create.mockResolvedValue({ id: applicationId });
+      tx.application.findUniqueOrThrow.mockResolvedValue({
+        id: applicationId,
+        answers: [{ questionId: "q-1", answerText: "5 years", selectedOptionIds: [] }],
+      });
+
+      await service.createDraft(userId, accessToken, {
+        jobId,
+        answers: [
+          { questionId: "q-1", answerText: "5 years" },
+          { questionId: "q-2", selectedOptionIds: ["opt-1", "opt-2"] },
+        ],
+      });
+
+      expect(tx.applicationAnswer.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            applicationId,
+            questionId: "q-1",
+            answerText: "5 years",
+            selectedOptionIds: [],
+          },
+          {
+            applicationId,
+            questionId: "q-2",
+            answerText: undefined,
+            selectedOptionIds: ["opt-1", "opt-2"],
+          },
+        ],
+      });
+    });
+
+    it("3. rejects duplicate applications", async () => {
+      prisma.application.findUnique.mockResolvedValue({ id: applicationId });
+
+      await expect(
+        service.createDraft(userId, accessToken, { jobId }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("4. rejects an invalid or foreign resume", async () => {
+      prisma.application.findUnique.mockResolvedValue(null);
+      candidateClient.getMyResumes.mockResolvedValue([mockResume]);
+
+      await expect(
+        service.createDraft(userId, accessToken, {
+          jobId,
+          resumeId: "foreign-resume-id",
+        }),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getMyApplications", () => {
+    it("5. lists only the authenticated candidate's applications", async () => {
+      const apps = [{ id: applicationId, identityUserId: userId }];
+      prisma.application.findMany.mockResolvedValue(apps);
+
+      const result = await service.getMyApplications(userId);
+
+      expect(prisma.application.findMany).toHaveBeenCalledWith({
+        where: { identityUserId: userId },
+        include: {
+          answers: true,
+          statusHistory: { orderBy: { createdAt: "desc" } },
+        },
+        orderBy: { updatedAt: "desc" },
+      });
+      expect(result).toEqual(apps);
+    });
+  });
+
+  describe("getMyApplication", () => {
+    it("6. retrieves an application belonging to the candidate", async () => {
+      const app = { id: applicationId, identityUserId: userId };
+      prisma.application.findFirst.mockResolvedValue(app);
+
+      const result = await service.getMyApplication(userId, applicationId);
+
+      expect(prisma.application.findFirst).toHaveBeenCalledWith({
+        where: { id: applicationId, identityUserId: userId },
+        include: {
+          answers: true,
+          statusHistory: { orderBy: { createdAt: "desc" } },
+        },
+      });
+      expect(result).toEqual(app);
+    });
+
+    it("7. returns NotFoundException for another candidate's application", async () => {
+      prisma.application.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.getMyApplication(userId, "other-app-id"),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe("updateDraft", () => {
+    const existingDraft = {
+      id: applicationId,
+      identityUserId: userId,
+      status: ApplicationStatus.DRAFT,
+    };
+
+    it("8. updates draft cover letter", async () => {
+      prisma.application.findFirst.mockResolvedValue(existingDraft);
+      tx.application.updateMany.mockResolvedValue({ count: 1 });
+      const updated = { ...existingDraft, coverLetter: "Updated cover letter" };
+      tx.application.findUniqueOrThrow.mockResolvedValue(updated);
+
+      const result = await service.updateDraft(
+        userId,
+        accessToken,
+        applicationId,
+        { coverLetter: "Updated cover letter" },
+      );
+
+      expect(tx.application.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: applicationId,
+          identityUserId: userId,
+          status: ApplicationStatus.DRAFT,
+        },
+        data: {
+          coverLetter: "Updated cover letter",
+        },
+      });
+      expect(result).toEqual(updated);
+    });
+
+    it("9. updates the selected resume and its storage snapshot", async () => {
+      const newResume = {
+        id: "resume-222",
+        fileName: "updated.pdf",
+        storageKey: "resumes/profile-111/updated.pdf",
+        storageVersionId: "ver-2",
+        isDefault: false,
+      };
+      prisma.application.findFirst.mockResolvedValue(existingDraft);
+      candidateClient.getMyResumes.mockResolvedValue([mockResume, newResume]);
+      tx.application.updateMany.mockResolvedValue({ count: 1 });
+      tx.application.findUniqueOrThrow.mockResolvedValue({
+        ...existingDraft,
+        resumeId: newResume.id,
+      });
+
+      await service.updateDraft(userId, accessToken, applicationId, {
+        resumeId: newResume.id,
+      });
+
+      expect(tx.application.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: applicationId,
+          identityUserId: userId,
+          status: ApplicationStatus.DRAFT,
+        },
+        data: {
+          resumeId: newResume.id,
+          resumeFileName: newResume.fileName,
+          resumeStorageKey: newResume.storageKey,
+          resumeStorageVersionId: newResume.storageVersionId,
+        },
+      });
+    });
+
+    it("10. replaces screening answers when answers are provided", async () => {
+      prisma.application.findFirst.mockResolvedValue(existingDraft);
+      tx.application.updateMany.mockResolvedValue({ count: 1 });
+      tx.application.findUniqueOrThrow.mockResolvedValue(existingDraft);
+
+      await service.updateDraft(userId, accessToken, applicationId, {
+        answers: [{ questionId: "q-1", answerText: "New answer" }],
+      });
+
+      expect(tx.applicationAnswer.deleteMany).toHaveBeenCalledWith({
+        where: { applicationId },
+      });
+      expect(tx.applicationAnswer.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            applicationId,
+            questionId: "q-1",
+            answerText: "New answer",
+            selectedOptionIds: [],
+          },
+        ],
+      });
+    });
+
+    it("11. preserves existing answers when answers are omitted", async () => {
+      prisma.application.findFirst.mockResolvedValue(existingDraft);
+      tx.application.updateMany.mockResolvedValue({ count: 1 });
+      tx.application.findUniqueOrThrow.mockResolvedValue(existingDraft);
+
+      await service.updateDraft(userId, accessToken, applicationId, {
+        coverLetter: "Only cover letter",
+      });
+
+      expect(tx.applicationAnswer.deleteMany).not.toHaveBeenCalled();
+      expect(tx.applicationAnswer.createMany).not.toHaveBeenCalled();
+    });
+
+    it("12. allows empty answers array to clear existing answers", async () => {
+      prisma.application.findFirst.mockResolvedValue(existingDraft);
+      tx.application.updateMany.mockResolvedValue({ count: 1 });
+      tx.application.findUniqueOrThrow.mockResolvedValue(existingDraft);
+
+      await service.updateDraft(userId, accessToken, applicationId, {
+        answers: [],
+      });
+
+      expect(tx.applicationAnswer.deleteMany).toHaveBeenCalledWith({
+        where: { applicationId },
+      });
+      expect(tx.applicationAnswer.createMany).not.toHaveBeenCalled();
+    });
+
+    it("13. rejects editing an application that is not in DRAFT status", async () => {
+      prisma.application.findFirst.mockResolvedValue({
+        ...existingDraft,
+        status: ApplicationStatus.SUBMITTED,
+      });
+
+      await expect(
+        service.updateDraft(userId, accessToken, applicationId, {
+          coverLetter: "Too late",
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("rejects concurrent update if application ceased to be DRAFT before transaction", async () => {
+      prisma.application.findFirst.mockResolvedValue(existingDraft);
+      tx.application.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.updateDraft(userId, accessToken, applicationId, {
+          answers: [{ questionId: "q-1", answerText: "Race" }],
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.applicationAnswer.deleteMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("submitApplication", () => {
+    const baseDraft = {
+      id: applicationId,
+      jobId,
+      organizationId,
+      candidateProfileId: profileId,
+      identityUserId: userId,
+      resumeId,
+      status: ApplicationStatus.DRAFT,
+      answers: [
+        {
+          questionId: "q-text",
+          answerText: "5 years of NestJS",
+          selectedOptionIds: [],
+        },
+        {
+          questionId: "q-num",
+          answerText: "5",
+          selectedOptionIds: [],
+        },
+        {
+          questionId: "q-yn",
+          answerText: "YES",
+          selectedOptionIds: [],
+        },
+        {
+          questionId: "q-single",
+          answerText: null,
+          selectedOptionIds: ["opt-1"],
+        },
+        {
+          questionId: "q-multi",
+          answerText: null,
+          selectedOptionIds: ["opt-a", "opt-b"],
+        },
+      ],
+    };
+
+    const jobWithQuestions = {
+      ...mockJob,
+      screeningQuestions: [
+        {
+          id: "q-text",
+          question: "Describe your experience",
+          type: "TEXT" as const,
+          isRequired: true,
+          sortOrder: 1,
+          options: [],
+        },
+        {
+          id: "q-num",
+          question: "Years of experience",
+          type: "NUMBER" as const,
+          isRequired: true,
+          sortOrder: 2,
+          options: [],
+        },
+        {
+          id: "q-yn",
+          question: "Are you willing to relocate?",
+          type: "YES_NO" as const,
+          isRequired: true,
+          sortOrder: 3,
+          options: [],
+        },
+        {
+          id: "q-single",
+          question: "Notice period",
+          type: "SINGLE_CHOICE" as const,
+          isRequired: true,
+          sortOrder: 4,
+          options: [
+            { id: "opt-1", label: "Immediate", sortOrder: 1 },
+            { id: "opt-2", label: "30 days", sortOrder: 2 },
+          ],
+        },
+        {
+          id: "q-multi",
+          question: "Skills",
+          type: "MULTIPLE_CHOICE" as const,
+          isRequired: true,
+          sortOrder: 5,
+          options: [
+            { id: "opt-a", label: "TypeScript", sortOrder: 1 },
+            { id: "opt-b", label: "PostgreSQL", sortOrder: 2 },
+          ],
+        },
+      ],
+    };
+
+    it("submits a valid draft application and records status history", async () => {
+      prisma.application.findFirst.mockResolvedValue(baseDraft);
+      jobClient.getPublicJob.mockResolvedValue(jobWithQuestions);
+      tx.application.updateMany.mockResolvedValue({ count: 1 });
+      const submittedApp = {
+        ...baseDraft,
+        status: ApplicationStatus.SUBMITTED,
+        submittedAt: new Date(),
+        statusHistory: [
+          {
+            fromStatus: ApplicationStatus.DRAFT,
+            toStatus: ApplicationStatus.SUBMITTED,
+            changedByUserId: userId,
+          },
+        ],
+      };
+      tx.application.findUniqueOrThrow.mockResolvedValue(submittedApp);
+
+      const result = await service.submitApplication(
+        userId,
+        accessToken,
+        applicationId,
+      );
+
+      expect(tx.application.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: applicationId,
+          identityUserId: userId,
+          status: ApplicationStatus.DRAFT,
+        },
+        data: {
+          status: ApplicationStatus.SUBMITTED,
+          submittedAt: expect.any(Date),
+        },
+      });
+      expect(tx.applicationStatusHistory.create).toHaveBeenCalledWith({
+        data: {
+          applicationId,
+          fromStatus: ApplicationStatus.DRAFT,
+          toStatus: ApplicationStatus.SUBMITTED,
+          changedByUserId: userId,
+          note: "Application submitted by candidate",
+        },
+      });
+      expect(result).toEqual(submittedApp);
+    });
+
+    it("throws NotFoundException when application does not exist or belongs to another candidate", async () => {
+      prisma.application.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.submitApplication(userId, accessToken, "missing-app-id"),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it("throws ConflictException when application is already submitted", async () => {
+      prisma.application.findFirst.mockResolvedValue({
+        ...baseDraft,
+        status: ApplicationStatus.SUBMITTED,
+      });
+
+      await expect(
+        service.submitApplication(userId, accessToken, applicationId),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it("throws BadRequestException when job is not accepting applications or deadline passed", async () => {
+      prisma.application.findFirst.mockResolvedValue(baseDraft);
+      jobClient.getPublicJob.mockResolvedValue({
+        ...mockJob,
+        allowApplications: false,
+      });
+
+      await expect(
+        service.submitApplication(userId, accessToken, applicationId),
+      ).rejects.toThrow(BadRequestException);
+
+      jobClient.getPublicJob.mockResolvedValue({
+        ...mockJob,
+        applicationDeadline: "2020-01-01T00:00:00.000Z",
+      });
+
+      await expect(
+        service.submitApplication(userId, accessToken, applicationId),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("throws BadRequestException when candidate profile is incomplete", async () => {
+      prisma.application.findFirst.mockResolvedValue(baseDraft);
+      candidateClient.getMyProfile.mockResolvedValue({
+        ...mockProfile,
+        headline: "   ",
+      });
+
+      await expect(
+        service.submitApplication(userId, accessToken, applicationId),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("throws BadRequestException when resume is missing", async () => {
+      prisma.application.findFirst.mockResolvedValue({
+        ...baseDraft,
+        resumeId: null,
+      });
+
+      await expect(
+        service.submitApplication(userId, accessToken, applicationId),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("throws NotFoundException when resume is not owned by candidate", async () => {
+      prisma.application.findFirst.mockResolvedValue(baseDraft);
+      candidateClient.getMyResumes.mockResolvedValue([]);
+
+      await expect(
+        service.submitApplication(userId, accessToken, applicationId),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it("throws BadRequestException when a required screening answer is missing", async () => {
+      prisma.application.findFirst.mockResolvedValue({
+        ...baseDraft,
+        answers: [],
+      });
+      jobClient.getPublicJob.mockResolvedValue(jobWithQuestions);
+
+      await expect(
+        service.submitApplication(userId, accessToken, applicationId),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("throws BadRequestException when an answer has an invalid question ID", async () => {
+      prisma.application.findFirst.mockResolvedValue({
+        ...baseDraft,
+        answers: [
+          ...baseDraft.answers,
+          { questionId: "unknown-q", answerText: "hi", selectedOptionIds: [] },
+        ],
+      });
+      jobClient.getPublicJob.mockResolvedValue(jobWithQuestions);
+
+      await expect(
+        service.submitApplication(userId, accessToken, applicationId),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("throws BadRequestException when an answer has an invalid selected option ID", async () => {
+      prisma.application.findFirst.mockResolvedValue({
+        ...baseDraft,
+        answers: baseDraft.answers.map((a) =>
+          a.questionId === "q-single"
+            ? { ...a, selectedOptionIds: ["invalid-opt"] }
+            : a,
+        ),
+      });
+      jobClient.getPublicJob.mockResolvedValue(jobWithQuestions);
+
+      await expect(
+        service.submitApplication(userId, accessToken, applicationId),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("protects against concurrent submission when updateMany affects 0 rows", async () => {
+      prisma.application.findFirst.mockResolvedValue(baseDraft);
+      jobClient.getPublicJob.mockResolvedValue(jobWithQuestions);
+      tx.application.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.submitApplication(userId, accessToken, applicationId),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.applicationStatusHistory.create).not.toHaveBeenCalled();
+    });
+  });
+});

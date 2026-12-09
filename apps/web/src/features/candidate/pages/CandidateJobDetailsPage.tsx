@@ -123,14 +123,23 @@ export const CandidateJobDetailsPage: React.FC = () => {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate('/candidate/dashboard')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#10141D] hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-white self-start md:self-auto"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Jobs</span>
-          </button>
+          <div className="flex items-center gap-3 self-start md:self-auto">
+            <button
+              type="button"
+              onClick={() => navigate(`/candidate/jobs/${job.id}/apply`)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0D14] text-xs font-bold transition-colors"
+            >
+              <span>Apply Now</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/candidate/dashboard')}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#10141D] hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-white"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Jobs</span>
+            </button>
+          </div>
         </div>
 
         {/* Overview Grid */}

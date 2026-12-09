@@ -27,7 +27,7 @@ interface CandidateLayoutProps {
 const CANDIDATE_NAV_ITEMS = [
   { label: 'Find Jobs', path: '/candidate/dashboard', icon: Briefcase, implemented: true },
   { label: 'Saved Jobs', path: '#saved', icon: Bookmark, implemented: false },
-  { label: 'My Applications', path: '#applications', icon: FileText, implemented: false },
+  { label: 'My Applications', path: '/candidate/applications', icon: FileText, implemented: true },
   { label: 'Interviews', path: '#interviews', icon: Calendar, implemented: false },
   { label: 'Messages', path: '#messages', icon: MessageSquare, implemented: false },
   { label: 'AI Assistant', path: '#ai', icon: Sparkles, implemented: false },
