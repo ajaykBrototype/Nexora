@@ -32,7 +32,7 @@ const CANDIDATE_NAV_ITEMS = [
   { label: 'Messages', path: '#messages', icon: MessageSquare, implemented: false },
   { label: 'AI Assistant', path: '#ai', icon: Sparkles, implemented: false },
   { label: 'My Resume', path: '#resume', icon: FileCheck, implemented: false },
-  { label: 'My Profile', path: '#profile', icon: User, implemented: false },
+  { label: 'My Profile', path: '/candidate/profile', icon: User, implemented: true },
   { label: 'Notifications', path: '#notifications', icon: Bell, implemented: false },
   { label: 'Settings', path: '#settings', icon: Settings, implemented: false },
 ];
@@ -97,7 +97,8 @@ export const CandidateLayout: React.FC<CandidateLayoutProps> = ({ children }) =>
             const isActive =
               item.implemented &&
               (location.pathname === item.path ||
-                location.pathname.startsWith('/candidate/jobs/'));
+                (item.path === '/candidate/dashboard' &&
+                  location.pathname.startsWith('/candidate/jobs/')));
 
             return item.implemented ? (
               <Link
