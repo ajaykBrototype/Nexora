@@ -29,6 +29,10 @@ export function getProxyRoutes(
     configService.get<string>('CANDIDATE_SERVICE_URL') ||
     'http://localhost:3004';
 
+  const applicationServiceUrl =
+    configService.get<string>('APPLICATION_SERVICE_URL') ||
+    'http://localhost:3005';
+
   return [
     {
       prefix: '/api/v1/auth',
@@ -59,6 +63,11 @@ export function getProxyRoutes(
       prefix: '/api/v1/candidates',
       serviceName: 'candidate-service',
       targetUrl: candidateServiceUrl,
+    },
+    {
+      prefix: '/api/v1/applications',
+      serviceName: 'application-service',
+      targetUrl: applicationServiceUrl,
     },
   ];
 }
