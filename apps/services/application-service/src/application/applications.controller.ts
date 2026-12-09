@@ -13,6 +13,7 @@ import { ApplicationsService } from "./applications.service.js";
 import { CreateApplicationDto } from "./dto/create-application.dto.js";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard.js";
 import { CandidateRoleGuard } from "../auth/guards/candidate-role.guard.js";
+import { CompanyUserGuard } from "../auth/guards/company-user.guard.js";
 import type { AuthenticatedUser } from "../auth/interfaces/jwt-payload.interface.js";
 import { UpdateApplicationDto } from "./dto/update-application.dto.js";
 
@@ -21,11 +22,12 @@ interface AuthenticatedRequest extends Request {
 }
 
 @Controller("applications")
-@UseGuards(JwtAuthGuard, CandidateRoleGuard)
+@UseGuards(JwtAuthGuard)
 export class ApplicationsController {
   constructor(private readonly applicationsService: ApplicationsService) {}
 
   @Post()
+  @UseGuards(CandidateRoleGuard)
   createDraft(
     @Req() request: AuthenticatedRequest,
     @Body() dto: CreateApplicationDto,
@@ -40,6 +42,7 @@ export class ApplicationsController {
   }
 
   @Get("me")
+  @UseGuards(CandidateRoleGuard)
 getMyApplications(@Req() request: AuthenticatedRequest) {
   return this.applicationsService.getMyApplications(
     request.user.userId,
@@ -47,6 +50,7 @@ getMyApplications(@Req() request: AuthenticatedRequest) {
 }
 
 @Get("me/:applicationId")
+@UseGuards(CandidateRoleGuard)
 getMyApplication(
   @Req() request: AuthenticatedRequest,
   @Param("applicationId") applicationId: string,
@@ -58,6 +62,7 @@ getMyApplication(
 }
 
 @Patch(":applicationId")
+@UseGuards(CandidateRoleGuard)
 updateDraft(
   @Req() request: AuthenticatedRequest,
   @Param("applicationId") applicationId: string,
@@ -72,12 +77,37 @@ updateDraft(
 }
 
 @Post(":applicationId/submit")
+@UseGuards(CandidateRoleGuard)
 submitApplication(
   @Req() request: AuthenticatedRequest,
   @Param("applicationId") applicationId: string,
 ) {
   return this.applicationsService.submitApplication(
     request.user.userId,
+    request.headers.authorization ?? "",
+    applicationId,
+  );
+}
+
+@Get("job/:jobId")
+@UseGuards(CompanyUserGuard)
+getApplicationsForJob(
+  @Req() request: AuthenticatedRequest,
+  @Param("jobId") jobId: string,
+) {
+  return this.applicationsService.getApplicationsForJob(
+    request.headers.authorization ?? "",
+    jobId,
+  );
+}
+
+@Get(":applicationId")
+@UseGuards(CompanyUserGuard)
+getApplicationForRecruiter(
+  @Req() request: AuthenticatedRequest,
+  @Param("applicationId") applicationId: string,
+) {
+  return this.applicationsService.getApplicationForRecruiter(
     request.headers.authorization ?? "",
     applicationId,
   );

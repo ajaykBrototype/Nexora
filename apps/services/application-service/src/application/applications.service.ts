@@ -9,6 +9,7 @@ import {
 import { PrismaService } from "../database/prisma.service.js";
 import { JobClientService } from "../integrations/job-client.service.js";
 import { CandidateClientService } from "../integrations/candidate-client.service.js";
+import { OrganizationClientService } from "../integrations/organization-client.service.js";
 
 import type { JobScreeningQuestion } from "../integrations/job-client.service.js";
 import type { CandidateResumeResponse } from "../integrations/candidate-client.service.js";
@@ -24,6 +25,7 @@ export class ApplicationsService {
     private readonly prisma: PrismaService,
     private readonly jobClient: JobClientService,
     private readonly candidateClient: CandidateClientService,
+    private readonly organizationClient: OrganizationClientService,
   ) {}
 
 
@@ -415,6 +417,80 @@ export class ApplicationsService {
         },
       });
     });
+  }
+
+  async getApplicationsForJob(accessToken: string, jobId: string) {
+    const organization =
+      await this.organizationClient.getMyOrganization(accessToken);
+
+    return this.prisma.application.findMany({
+      where: {
+        jobId,
+        organizationId: organization.id,
+        status: {
+          not: ApplicationStatus.DRAFT,
+        },
+      },
+      select: {
+        id: true,
+        jobId: true,
+        organizationId: true,
+        candidateProfileId: true,
+        identityUserId: true,
+        resumeFileName: true,
+        status: true,
+        submittedAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+      orderBy: [{ submittedAt: "desc" }, { createdAt: "desc" }],
+    });
+  }
+
+  async getApplicationForRecruiter(
+    accessToken: string,
+    applicationId: string,
+  ) {
+    const organization =
+      await this.organizationClient.getMyOrganization(accessToken);
+
+    const application = await this.prisma.application.findFirst({
+      where: {
+        id: applicationId,
+        organizationId: organization.id,
+        status: {
+          not: ApplicationStatus.DRAFT,
+        },
+      },
+      select: {
+        id: true,
+        jobId: true,
+        organizationId: true,
+        candidateProfileId: true,
+        identityUserId: true,
+        resumeId: true,
+        resumeFileName: true,
+        coverLetter: true,
+        status: true,
+        currentStageId: true,
+        submittedAt: true,
+        withdrawnAt: true,
+        createdAt: true,
+        updatedAt: true,
+        answers: true,
+        statusHistory: {
+          orderBy: {
+            createdAt: "asc",
+          },
+        },
+      },
+    });
+
+    if (!application) {
+      throw new NotFoundException("Application not found");
+    }
+
+    return application;
   }
 
   private validateScreeningAnswersForSubmission(

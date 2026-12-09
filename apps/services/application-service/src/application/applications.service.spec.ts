@@ -1,14 +1,19 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApplicationsService } from "./applications.service.js";
 import { ApplicationStatus } from "../generated/prisma/enums.js";
+import { CompanyUserGuard } from "../auth/guards/company-user.guard.js";
+import type { ExecutionContext } from "@nestjs/common";
 import type { PrismaService } from "../database/prisma.service.js";
 import type { JobClientService } from "../integrations/job-client.service.js";
 import type { CandidateClientService } from "../integrations/candidate-client.service.js";
+import type { OrganizationClientService } from "../integrations/organization-client.service.js";
 
 describe("ApplicationsService", () => {
   let service: ApplicationsService;
@@ -41,6 +46,9 @@ describe("ApplicationsService", () => {
   let candidateClient: {
     getMyProfile: ReturnType<typeof vi.fn>;
     getMyResumes: ReturnType<typeof vi.fn>;
+  };
+  let organizationClient: {
+    getMyOrganization: ReturnType<typeof vi.fn>;
   };
 
   const userId = "user-111";
@@ -117,10 +125,15 @@ describe("ApplicationsService", () => {
       getMyResumes: vi.fn().mockResolvedValue([mockResume]),
     };
 
+    organizationClient = {
+      getMyOrganization: vi.fn().mockResolvedValue({ id: organizationId }),
+    };
+
     service = new ApplicationsService(
       prisma as unknown as PrismaService,
       jobClient as unknown as JobClientService,
       candidateClient as unknown as CandidateClientService,
+      organizationClient as unknown as OrganizationClientService,
     );
   });
 
@@ -690,6 +703,220 @@ describe("ApplicationsService", () => {
         service.submitApplication(userId, accessToken, applicationId),
       ).rejects.toThrow(ConflictException);
       expect(tx.applicationStatusHistory.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getApplicationsForJob (Recruiter)", () => {
+    it("lists submitted applications for the recruiter's organization and excludes DRAFT", async () => {
+      const expected = [
+        {
+          id: applicationId,
+          jobId,
+          organizationId,
+          candidateProfileId: profileId,
+          identityUserId: userId,
+          resumeFileName: "resume.pdf",
+          status: ApplicationStatus.SUBMITTED,
+          submittedAt: new Date(),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ];
+      prisma.application.findMany.mockResolvedValue(expected);
+
+      const result = await service.getApplicationsForJob(accessToken, jobId);
+
+      expect(organizationClient.getMyOrganization).toHaveBeenCalledWith(
+        accessToken,
+      );
+      expect(prisma.application.findMany).toHaveBeenCalledWith({
+        where: {
+          jobId,
+          organizationId,
+          status: { not: ApplicationStatus.DRAFT },
+        },
+        select: {
+          id: true,
+          jobId: true,
+          organizationId: true,
+          candidateProfileId: true,
+          identityUserId: true,
+          resumeFileName: true,
+          status: true,
+          submittedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: [{ submittedAt: "desc" }, { createdAt: "desc" }],
+      });
+      expect(result).toEqual(expected);
+    });
+
+    it("enforces organization isolation using resolved organizationId", async () => {
+      organizationClient.getMyOrganization.mockResolvedValue({
+        id: "other-org-id",
+      });
+      prisma.application.findMany.mockResolvedValue([]);
+
+      const result = await service.getApplicationsForJob(accessToken, jobId);
+
+      expect(prisma.application.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            jobId,
+            organizationId: "other-org-id",
+            status: { not: ApplicationStatus.DRAFT },
+          },
+        }),
+      );
+      expect(result).toEqual([]);
+    });
+
+    it("returns empty array when no submitted applications exist", async () => {
+      prisma.application.findMany.mockResolvedValue([]);
+
+      const result = await service.getApplicationsForJob(accessToken, jobId);
+
+      expect(result).toEqual([]);
+    });
+
+    it("propagates Organization Service unavailability", async () => {
+      organizationClient.getMyOrganization.mockRejectedValue(
+        new ServiceUnavailableException("Organization Service unavailable"),
+      );
+
+      await expect(
+        service.getApplicationsForJob(accessToken, jobId),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(prisma.application.findMany).not.toHaveBeenCalled();
+    });
+
+    it("propagates missing organization membership error", async () => {
+      organizationClient.getMyOrganization.mockRejectedValue(
+        new NotFoundException("Organization membership was not found"),
+      );
+
+      await expect(
+        service.getApplicationsForJob(accessToken, jobId),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.application.findMany).not.toHaveBeenCalled();
+    });
+
+    it("CompanyUserGuard rejects non-company users", () => {
+      const guard = new CompanyUserGuard();
+      const context = {
+        switchToHttp: () => ({
+          getRequest: () => ({
+            user: { userId, accountType: "CANDIDATE" },
+          }),
+        }),
+      } as unknown as ExecutionContext;
+
+      expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+    });
+  });
+
+  describe("getApplicationForRecruiter (Recruiter)", () => {
+    it("retrieves an application belonging to the recruiter's organization with answers and statusHistory", async () => {
+      const expected = {
+        id: applicationId,
+        jobId,
+        organizationId,
+        candidateProfileId: profileId,
+        identityUserId: userId,
+        resumeId,
+        resumeFileName: "resume.pdf",
+        coverLetter: "Cover letter",
+        status: ApplicationStatus.SUBMITTED,
+        currentStageId: null,
+        submittedAt: new Date(),
+        withdrawnAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        answers: [{ id: "ans-1", questionId: "q-1", answerText: "Yes", selectedOptionIds: [] }],
+        statusHistory: [
+          {
+            id: "hist-1",
+            fromStatus: null,
+            toStatus: ApplicationStatus.DRAFT,
+            createdAt: new Date("2026-12-01T10:00:00Z"),
+          },
+          {
+            id: "hist-2",
+            fromStatus: ApplicationStatus.DRAFT,
+            toStatus: ApplicationStatus.SUBMITTED,
+            createdAt: new Date("2026-12-01T11:00:00Z"),
+          },
+        ],
+      };
+      prisma.application.findFirst.mockResolvedValue(expected);
+
+      const result = await service.getApplicationForRecruiter(
+        accessToken,
+        applicationId,
+      );
+
+      expect(organizationClient.getMyOrganization).toHaveBeenCalledWith(
+        accessToken,
+      );
+      expect(prisma.application.findFirst).toHaveBeenCalledWith({
+        where: {
+          id: applicationId,
+          organizationId,
+          status: { not: ApplicationStatus.DRAFT },
+        },
+        select: {
+          id: true,
+          jobId: true,
+          organizationId: true,
+          candidateProfileId: true,
+          identityUserId: true,
+          resumeId: true,
+          resumeFileName: true,
+          coverLetter: true,
+          status: true,
+          currentStageId: true,
+          submittedAt: true,
+          withdrawnAt: true,
+          createdAt: true,
+          updatedAt: true,
+          answers: true,
+          statusHistory: { orderBy: { createdAt: "asc" } },
+        },
+      });
+      expect(result).toEqual(expected);
+      expect(result).not.toHaveProperty("resumeStorageKey");
+      expect(result).not.toHaveProperty("resumeStorageVersionId");
+    });
+
+    it("throws NotFoundException when application belongs to another organization or is unknown", async () => {
+      prisma.application.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.getApplicationForRecruiter(accessToken, "other-org-app-id"),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it("propagates Organization Service failure", async () => {
+      organizationClient.getMyOrganization.mockRejectedValue(
+        new ServiceUnavailableException("Organization Service unavailable"),
+      );
+
+      await expect(
+        service.getApplicationForRecruiter(accessToken, applicationId),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(prisma.application.findFirst).not.toHaveBeenCalled();
+    });
+
+    it("propagates missing organization membership", async () => {
+      organizationClient.getMyOrganization.mockRejectedValue(
+        new NotFoundException("Organization membership was not found"),
+      );
+
+      await expect(
+        service.getApplicationForRecruiter(accessToken, applicationId),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.application.findFirst).not.toHaveBeenCalled();
     });
   });
 });
