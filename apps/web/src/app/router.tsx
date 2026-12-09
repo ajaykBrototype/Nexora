@@ -13,6 +13,7 @@ import { CompanyStatusPage } from '@/features/company/registration/pages/Company
 import { CompanyDashboardPage } from '@/features/company/registration/pages/CompanyDashboardPage';
 import { JobsManagementPage } from '@/features/jobs/pages/JobsManagementPage';
 import { CreateJobPage } from '@/features/jobs/pages/CreateJobPage';
+import { RecruiterApplicationsOverviewPage } from '@/features/jobs/pages/RecruiterApplicationsOverviewPage';
 import { JobDetailsPage } from '@/features/jobs/pages/JobDetailsPage';
 import { CandidateDashboardPage } from '@/features/candidate/pages/CandidateDashboardPage';
 import { CandidateJobDetailsPage } from '@/features/candidate/pages/CandidateJobDetailsPage';
@@ -150,6 +151,14 @@ export const router = createBrowserRouter([
       <ApprovedCompanyGuard>
         <JobsManagementPage />
       </ApprovedCompanyGuard>
+    ),
+  },
+  {
+    path: '/company/applications',
+    element: (
+      <CompanyRouteGuard>
+        <RecruiterApplicationsOverviewPage />
+      </CompanyRouteGuard>
     ),
   },
   {

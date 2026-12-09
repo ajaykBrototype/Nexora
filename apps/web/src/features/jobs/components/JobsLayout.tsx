@@ -6,6 +6,7 @@ import {
   Plus,
   LogOut,
   Building2,
+  Users,
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { logoutUser } from '@/features/auth/authSlice';
@@ -43,6 +44,11 @@ export const JobsLayout: React.FC<JobsLayoutProps> = ({ children }) => {
       path: '/company/jobs',
       icon: Briefcase,
     },
+    {
+      label: 'Applications',
+      path: '/company/applications',
+      icon: Users,
+    },
   ];
 
   return (
@@ -67,7 +73,9 @@ export const JobsLayout: React.FC<JobsLayoutProps> = ({ children }) => {
             const isActive =
               item.path === '/company/jobs'
                 ? location.pathname.startsWith('/company/jobs')
-                : location.pathname === item.path;
+                : item.path === '/company/applications'
+                  ? location.pathname.startsWith('/company/applications')
+                  : location.pathname === item.path;
 
             return (
               <Link
