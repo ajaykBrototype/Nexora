@@ -32,6 +32,12 @@ export class CategoriesController {
   }
 
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  @Get('admin')
+  findAllAdmin() {
+    return this.categoriesService.findAllAdmin();
+  }
+
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
   @Patch(':id')
   update(
     @Param('id', ParseUUIDPipe) id: string,

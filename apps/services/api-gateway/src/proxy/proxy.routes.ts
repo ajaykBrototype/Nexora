@@ -51,6 +51,11 @@ export function getProxyRoutes(
       targetUrl: jobServiceUrl,
     },
     {
+      prefix: '/api/v1/categories',
+      serviceName: 'job-service',
+      targetUrl: jobServiceUrl,
+    },
+    {
       prefix: '/api/v1/candidates',
       serviceName: 'candidate-service',
       targetUrl: candidateServiceUrl,

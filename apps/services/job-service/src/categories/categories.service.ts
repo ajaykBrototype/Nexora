@@ -37,6 +37,13 @@ export class CategoriesService {
     });
   }
 
+  // Get all categories (Super Admin)
+  async findAllAdmin() {
+    return this.prisma.jobCategory.findMany({
+      orderBy: { name: 'asc' },
+    });
+  }
+
   // Update category
   async update(id: string, dto: UpdateCategoryDto) {
     const category = await this.prisma.jobCategory.findUnique({
