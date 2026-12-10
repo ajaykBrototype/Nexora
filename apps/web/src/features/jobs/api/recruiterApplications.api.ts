@@ -9,6 +9,46 @@ export type RecruiterApplicationStatus =
   | 'REJECTED'
   | 'WITHDRAWN';
 
+export interface RecruiterCandidateSkill {
+  id: string;
+  name: string;
+  proficiency?: string | null;
+  yearsOfExperience?: number | null;
+}
+
+export interface RecruiterCandidateExperience {
+  id: string;
+  company: string;
+  jobTitle: string;
+  employmentType?: string | null;
+  location?: string | null;
+  startDate: string;
+  endDate?: string | null;
+  isCurrent: boolean;
+  description?: string | null;
+}
+
+export interface RecruiterCandidateEducation {
+  id: string;
+  institution: string;
+  degree: string;
+  fieldOfStudy?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  grade?: string | null;
+  description?: string | null;
+}
+
+export interface RecruiterCandidateCertification {
+  id: string;
+  name: string;
+  issuingOrganization: string;
+  issueDate?: string | null;
+  expiryDate?: string | null;
+  credentialId?: string | null;
+  credentialUrl?: string | null;
+}
+
 export interface RecruiterJobApplicationItem {
   id: string;
   jobId: string;
@@ -20,6 +60,16 @@ export interface RecruiterJobApplicationItem {
   submittedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+  headline?: string | null;
+  location?: string | null;
+  professionalSummary?: string | null;
+  skills: RecruiterCandidateSkill[];
+  experience: RecruiterCandidateExperience[];
+  education: RecruiterCandidateEducation[];
+  certifications: RecruiterCandidateCertification[];
 }
 
 export const recruiterApplicationsApi = {
