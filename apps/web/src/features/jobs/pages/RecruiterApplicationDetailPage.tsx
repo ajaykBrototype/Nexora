@@ -7,6 +7,7 @@ import {
   Briefcase,
   Calendar,
   Clock,
+  Download,
   FileText,
   GraduationCap,
   Loader2,
@@ -74,6 +75,8 @@ export const RecruiterApplicationDetailPage: React.FC = () => {
   const [job, setJob] = useState<JobRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [downloadingResume, setDownloadingResume] = useState(false);
+  const [resumeError, setResumeError] = useState<string | null>(null);
 
   const fetchDetail = useCallback(async () => {
     if (!applicationId) return;
@@ -98,6 +101,24 @@ export const RecruiterApplicationDetailPage: React.FC = () => {
   useEffect(() => {
     void fetchDetail();
   }, [fetchDetail]);
+
+  const handleDownloadResume = async () => {
+    if (!applicationId || downloadingResume || !application?.resumeFileName) {
+      return;
+    }
+    setDownloadingResume(true);
+    setResumeError(null);
+    try {
+      const res = await recruiterApplicationsApi.getApplicationResumeDownloadUrl(
+        applicationId,
+      );
+      window.open(res.downloadUrl, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setResumeError(extractError(err));
+    } finally {
+      setDownloadingResume(false);
+    }
+  };
 
   const fullName = application
     ? [application.firstName, application.lastName].filter(Boolean).join(' ')
@@ -336,19 +357,36 @@ export const RecruiterApplicationDetailPage: React.FC = () => {
               </section>
 
               {/* Section C: Resume */}
-              <section className="p-6 rounded-2xl bg-[#1B222D] border border-slate-800/80 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <FileText className="w-5 h-5 text-[#10B981]" />
-                  <div>
-                    <h2 className="text-sm font-bold text-white">Resume</h2>
-                    <p className="text-xs text-slate-300">
-                      {application.resumeFileName || 'No resume attached'}
-                    </p>
+              <section className="p-6 rounded-2xl bg-[#1B222D] border border-slate-800/80 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <FileText className="w-5 h-5 text-[#10B981]" />
+                    <div>
+                      <h2 className="text-sm font-bold text-white">Resume</h2>
+                      <p className="text-xs text-slate-300">
+                        {application.resumeFileName || 'No resume attached'}
+                      </p>
+                    </div>
                   </div>
+                  {application.resumeFileName && (
+                    <button
+                      type="button"
+                      disabled={downloadingResume}
+                      onClick={() => void handleDownloadResume()}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0D14] text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                      {downloadingResume ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      {downloadingResume ? 'Preparing...' : 'Download Resume'}
+                    </button>
+                  )}
                 </div>
-                <span className="text-xs px-3 py-1.5 rounded-lg bg-[#10141D] border border-slate-700 text-slate-400">
-                  Resume download coming soon
-                </span>
+                {resumeError && (
+                  <p className="text-xs text-red-400">{resumeError}</p>
+                )}
               </section>
 
               {/* Section D: Cover Letter */}

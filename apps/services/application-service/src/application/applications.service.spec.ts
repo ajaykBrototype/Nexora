@@ -48,6 +48,7 @@ describe("ApplicationsService", () => {
     getMyProfile: ReturnType<typeof vi.fn>;
     getMyResumes: ReturnType<typeof vi.fn>;
     getProfilesBatch: ReturnType<typeof vi.fn>;
+    generateInternalDownloadUrl: ReturnType<typeof vi.fn>;
   };
   let organizationClient: {
     getMyOrganization: ReturnType<typeof vi.fn>;
@@ -140,6 +141,10 @@ describe("ApplicationsService", () => {
           certifications: [],
         },
       ]),
+      generateInternalDownloadUrl: vi.fn().mockResolvedValue({
+        downloadUrl: "https://s3.example.com/signed-resume",
+        expiresAt: "2026-12-10T11:00:00.000Z",
+      }),
     };
 
     organizationClient = {
@@ -1053,6 +1058,89 @@ describe("ApplicationsService", () => {
         service.getApplicationForRecruiter(accessToken, applicationId),
       ).rejects.toThrow(NotFoundException);
       expect(prisma.application.findFirst).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getApplicationResumeDownloadUrl (Recruiter)", () => {
+    it("returns signed downloadUrl, expiresAt, and fileName for authorized recruiter", async () => {
+      prisma.application.findFirst.mockResolvedValue({
+        id: applicationId,
+        resumeFileName: "ajay-resume.pdf",
+        resumeStorageKey: "resumes/profile-111/ajay-resume.pdf",
+        resumeStorageVersionId: "ver-999",
+      });
+
+      const result = await service.getApplicationResumeDownloadUrl(
+        accessToken,
+        applicationId,
+      );
+
+      expect(organizationClient.getMyOrganization).toHaveBeenCalledWith(
+        accessToken,
+      );
+      expect(prisma.application.findFirst).toHaveBeenCalledWith({
+        where: {
+          id: applicationId,
+          organizationId,
+          status: { not: ApplicationStatus.DRAFT },
+        },
+        select: {
+          id: true,
+          resumeFileName: true,
+          resumeStorageKey: true,
+          resumeStorageVersionId: true,
+        },
+      });
+      expect(candidateClient.generateInternalDownloadUrl).toHaveBeenCalledWith(
+        "resumes/profile-111/ajay-resume.pdf",
+        "ver-999",
+      );
+      expect(result).toEqual({
+        downloadUrl: "https://s3.example.com/signed-resume",
+        expiresAt: "2026-12-10T11:00:00.000Z",
+        fileName: "ajay-resume.pdf",
+      });
+      expect(result).not.toHaveProperty("resumeStorageKey");
+      expect(result).not.toHaveProperty("resumeStorageVersionId");
+    });
+
+    it("throws NotFoundException when application is missing, foreign, or DRAFT", async () => {
+      prisma.application.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.getApplicationResumeDownloadUrl(accessToken, applicationId),
+      ).rejects.toThrow(NotFoundException);
+      expect(candidateClient.generateInternalDownloadUrl).not.toHaveBeenCalled();
+    });
+
+    it("throws NotFoundException when application has no attached resume", async () => {
+      prisma.application.findFirst.mockResolvedValue({
+        id: applicationId,
+        resumeFileName: null,
+        resumeStorageKey: null,
+        resumeStorageVersionId: null,
+      });
+
+      await expect(
+        service.getApplicationResumeDownloadUrl(accessToken, applicationId),
+      ).rejects.toThrow(NotFoundException);
+      expect(candidateClient.generateInternalDownloadUrl).not.toHaveBeenCalled();
+    });
+
+    it("propagates Candidate Service failure", async () => {
+      prisma.application.findFirst.mockResolvedValue({
+        id: applicationId,
+        resumeFileName: "resume.pdf",
+        resumeStorageKey: "resumes/1.pdf",
+        resumeStorageVersionId: "ver-1",
+      });
+      candidateClient.generateInternalDownloadUrl.mockRejectedValue(
+        new ServiceUnavailableException("Candidate Service unavailable"),
+      );
+
+      await expect(
+        service.getApplicationResumeDownloadUrl(accessToken, applicationId),
+      ).rejects.toThrow(ServiceUnavailableException);
     });
   });
 });

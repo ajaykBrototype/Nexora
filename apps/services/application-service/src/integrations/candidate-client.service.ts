@@ -205,4 +205,62 @@ export class CandidateClientService {
       );
     }
   }
+
+  async generateInternalDownloadUrl(
+    storageKey: string,
+    storageVersionId: string,
+  ): Promise<{ downloadUrl: string; expiresAt: string }> {
+    const internalSecret = this.config
+      .get<string>("INTERNAL_SERVICE_SECRET")
+      ?.trim();
+    if (!internalSecret) {
+      throw new ServiceUnavailableException(
+        "Internal service authentication is not configured",
+      );
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(
+        `${this.baseUrl}/api/v1/internal/resumes/generate-download-url`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "x-internal-service-secret": internalSecret,
+          },
+          body: JSON.stringify({ storageKey, storageVersionId }),
+        },
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        "Candidate Service is currently unavailable",
+      );
+    }
+
+    if (!response.ok) {
+      throw new BadGatewayException(
+        "Unable to generate resume download URL from Candidate Service",
+      );
+    }
+
+    try {
+      const data = (await response.json()) as {
+        downloadUrl?: string;
+        expiresAt?: string;
+      };
+      if (!data.downloadUrl || !data.expiresAt) {
+        throw new Error("Missing downloadUrl or expiresAt");
+      }
+      return {
+        downloadUrl: data.downloadUrl,
+        expiresAt: data.expiresAt,
+      };
+    } catch {
+      throw new BadGatewayException(
+        "Candidate Service returned an invalid download URL response",
+      );
+    }
+  }
 }

@@ -101,6 +101,12 @@ export interface RecruiterApplicationDetail extends RecruiterJobApplicationItem 
   statusHistory: RecruiterApplicationStatusHistoryItem[];
 }
 
+export interface RecruiterResumeDownloadResponse {
+  downloadUrl: string;
+  expiresAt: string;
+  fileName: string;
+}
+
 export const recruiterApplicationsApi = {
   async getApplicationsForJob(
     jobId: string,
@@ -116,6 +122,15 @@ export const recruiterApplicationsApi = {
   ): Promise<RecruiterApplicationDetail> {
     const { data } = await apiClient.get<RecruiterApplicationDetail>(
       `/applications/${applicationId}`,
+    );
+    return data;
+  },
+
+  async getApplicationResumeDownloadUrl(
+    applicationId: string,
+  ): Promise<RecruiterResumeDownloadResponse> {
+    const { data } = await apiClient.get<RecruiterResumeDownloadResponse>(
+      `/applications/${applicationId}/resume/download`,
     );
     return data;
   },

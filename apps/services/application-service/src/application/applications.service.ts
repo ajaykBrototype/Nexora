@@ -557,6 +557,55 @@ export class ApplicationsService {
     };
   }
 
+  async getApplicationResumeDownloadUrl(
+    accessToken: string,
+    applicationId: string,
+  ) {
+    const organization =
+      await this.organizationClient.getMyOrganization(accessToken);
+
+    const application = await this.prisma.application.findFirst({
+      where: {
+        id: applicationId,
+        organizationId: organization.id,
+        status: {
+          not: ApplicationStatus.DRAFT,
+        },
+      },
+      select: {
+        id: true,
+        resumeFileName: true,
+        resumeStorageKey: true,
+        resumeStorageVersionId: true,
+      },
+    });
+
+    if (!application) {
+      throw new NotFoundException("Application not found");
+    }
+
+    if (
+      !application.resumeStorageKey ||
+      !application.resumeStorageVersionId
+    ) {
+      throw new NotFoundException(
+        "No resume is attached to this application",
+      );
+    }
+
+    const { downloadUrl, expiresAt } =
+      await this.candidateClient.generateInternalDownloadUrl(
+        application.resumeStorageKey,
+        application.resumeStorageVersionId,
+      );
+
+    return {
+      downloadUrl,
+      expiresAt,
+      fileName: application.resumeFileName ?? "resume.pdf",
+    };
+  }
+
   private validateScreeningAnswersForSubmission(
     questions: JobScreeningQuestion[],
     answers: Array<{

@@ -101,6 +101,18 @@ getApplicationsForJob(
   );
 }
 
+@Get(":applicationId/resume/download")
+@UseGuards(CompanyUserGuard)
+getApplicationResumeDownloadUrl(
+  @Req() request: AuthenticatedRequest,
+  @Param("applicationId") applicationId: string,
+) {
+  return this.applicationsService.getApplicationResumeDownloadUrl(
+    request.headers.authorization ?? "",
+    applicationId,
+  );
+}
+
 @Get(":applicationId")
 @UseGuards(CompanyUserGuard)
 getApplicationForRecruiter(
