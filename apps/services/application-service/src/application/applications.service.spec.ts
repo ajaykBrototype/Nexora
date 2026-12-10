@@ -14,6 +14,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import type { JobClientService } from "../integrations/job-client.service.js";
 import type { CandidateClientService } from "../integrations/candidate-client.service.js";
 import type { OrganizationClientService } from "../integrations/organization-client.service.js";
+import type { IdentityClientService } from "../integrations/identity-client.service.js";
 
 describe("ApplicationsService", () => {
   let service: ApplicationsService;
@@ -46,9 +47,13 @@ describe("ApplicationsService", () => {
   let candidateClient: {
     getMyProfile: ReturnType<typeof vi.fn>;
     getMyResumes: ReturnType<typeof vi.fn>;
+    getProfilesBatch: ReturnType<typeof vi.fn>;
   };
   let organizationClient: {
     getMyOrganization: ReturnType<typeof vi.fn>;
+  };
+  let identityClient: {
+    getUsersBatch: ReturnType<typeof vi.fn>;
   };
 
   const userId = "user-111";
@@ -123,10 +128,33 @@ describe("ApplicationsService", () => {
     candidateClient = {
       getMyProfile: vi.fn().mockResolvedValue(mockProfile),
       getMyResumes: vi.fn().mockResolvedValue([mockResume]),
+      getProfilesBatch: vi.fn().mockResolvedValue([
+        {
+          candidateProfileId: profileId,
+          headline: mockProfile.headline,
+          location: mockProfile.location,
+          professionalSummary: mockProfile.professionalSummary,
+          skills: [{ id: "s1", skillName: "TypeScript" }],
+          experience: [],
+          education: [],
+          certifications: [],
+        },
+      ]),
     };
 
     organizationClient = {
       getMyOrganization: vi.fn().mockResolvedValue({ id: organizationId }),
+    };
+
+    identityClient = {
+      getUsersBatch: vi.fn().mockResolvedValue([
+        {
+          id: userId,
+          firstName: "Ajay",
+          lastName: "Kumar",
+          email: "ajay@example.com",
+        },
+      ]),
     };
 
     service = new ApplicationsService(
@@ -134,6 +162,7 @@ describe("ApplicationsService", () => {
       jobClient as unknown as JobClientService,
       candidateClient as unknown as CandidateClientService,
       organizationClient as unknown as OrganizationClientService,
+      identityClient as unknown as IdentityClientService,
     );
   });
 
@@ -749,7 +778,100 @@ describe("ApplicationsService", () => {
         },
         orderBy: [{ submittedAt: "desc" }, { createdAt: "desc" }],
       });
-      expect(result).toEqual(expected);
+      expect(result).toEqual([
+        {
+          ...expected[0],
+          firstName: "Ajay",
+          lastName: "Kumar",
+          email: "ajay@example.com",
+          headline: mockProfile.headline,
+          location: mockProfile.location,
+          professionalSummary: mockProfile.professionalSummary,
+          skills: [{ id: "s1", skillName: "TypeScript" }],
+          experience: [],
+          education: [],
+          certifications: [],
+        },
+      ]);
+    });
+
+    it("deduplicates candidateProfileIds and identityUserIds in batch calls", async () => {
+      prisma.application.findMany.mockResolvedValue([
+        {
+          id: "app-1",
+          jobId,
+          organizationId,
+          candidateProfileId: profileId,
+          identityUserId: userId,
+          resumeFileName: "resume.pdf",
+          status: ApplicationStatus.SUBMITTED,
+        },
+        {
+          id: "app-2",
+          jobId,
+          organizationId,
+          candidateProfileId: profileId,
+          identityUserId: userId,
+          resumeFileName: "resume2.pdf",
+          status: ApplicationStatus.UNDER_REVIEW,
+        },
+      ]);
+
+      await service.getApplicationsForJob(accessToken, jobId);
+
+      expect(candidateClient.getProfilesBatch).toHaveBeenCalledWith([profileId]);
+      expect(identityClient.getUsersBatch).toHaveBeenCalledWith([userId]);
+    });
+
+    it("handles missing candidate profile or identity record gracefully", async () => {
+      prisma.application.findMany.mockResolvedValue([
+        {
+          id: applicationId,
+          jobId,
+          organizationId,
+          candidateProfileId: profileId,
+          identityUserId: userId,
+          resumeFileName: "resume.pdf",
+          status: ApplicationStatus.SUBMITTED,
+        },
+      ]);
+      candidateClient.getProfilesBatch.mockResolvedValue([]);
+      identityClient.getUsersBatch.mockResolvedValue([]);
+
+      const result = await service.getApplicationsForJob(accessToken, jobId);
+
+      expect(result[0]).toMatchObject({
+        id: applicationId,
+        firstName: null,
+        lastName: null,
+        email: null,
+        headline: null,
+        skills: [],
+        experience: [],
+        education: [],
+        certifications: [],
+      });
+    });
+
+    it("propagates internal service failure when batch enrichment fails", async () => {
+      prisma.application.findMany.mockResolvedValue([
+        {
+          id: applicationId,
+          jobId,
+          organizationId,
+          candidateProfileId: profileId,
+          identityUserId: userId,
+          resumeFileName: "resume.pdf",
+          status: ApplicationStatus.SUBMITTED,
+        },
+      ]);
+      candidateClient.getProfilesBatch.mockRejectedValue(
+        new ServiceUnavailableException("Candidate Service unavailable"),
+      );
+
+      await expect(
+        service.getApplicationsForJob(accessToken, jobId),
+      ).rejects.toThrow(ServiceUnavailableException);
     });
 
     it("enforces organization isolation using resolved organizationId", async () => {
@@ -772,12 +894,14 @@ describe("ApplicationsService", () => {
       expect(result).toEqual([]);
     });
 
-    it("returns empty array when no submitted applications exist", async () => {
+    it("returns empty array when no submitted applications exist without calling batch APIs", async () => {
       prisma.application.findMany.mockResolvedValue([]);
 
       const result = await service.getApplicationsForJob(accessToken, jobId);
 
       expect(result).toEqual([]);
+      expect(candidateClient.getProfilesBatch).not.toHaveBeenCalled();
+      expect(identityClient.getUsersBatch).not.toHaveBeenCalled();
     });
 
     it("propagates Organization Service unavailability", async () => {
@@ -884,7 +1008,19 @@ describe("ApplicationsService", () => {
           statusHistory: { orderBy: { createdAt: "asc" } },
         },
       });
-      expect(result).toEqual(expected);
+      expect(result).toEqual({
+        ...expected,
+        firstName: "Ajay",
+        lastName: "Kumar",
+        email: "ajay@example.com",
+        headline: mockProfile.headline,
+        location: mockProfile.location,
+        professionalSummary: mockProfile.professionalSummary,
+        skills: [{ id: "s1", skillName: "TypeScript" }],
+        experience: [],
+        education: [],
+        certifications: [],
+      });
       expect(result).not.toHaveProperty("resumeStorageKey");
       expect(result).not.toHaveProperty("resumeStorageVersionId");
     });

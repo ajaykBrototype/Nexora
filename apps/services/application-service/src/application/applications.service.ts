@@ -10,6 +10,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import { JobClientService } from "../integrations/job-client.service.js";
 import { CandidateClientService } from "../integrations/candidate-client.service.js";
 import { OrganizationClientService } from "../integrations/organization-client.service.js";
+import { IdentityClientService } from "../integrations/identity-client.service.js";
 
 import type { JobScreeningQuestion } from "../integrations/job-client.service.js";
 import type { CandidateResumeResponse } from "../integrations/candidate-client.service.js";
@@ -26,6 +27,7 @@ export class ApplicationsService {
     private readonly jobClient: JobClientService,
     private readonly candidateClient: CandidateClientService,
     private readonly organizationClient: OrganizationClientService,
+    private readonly identityClient: IdentityClientService,
   ) {}
 
 
@@ -423,7 +425,7 @@ export class ApplicationsService {
     const organization =
       await this.organizationClient.getMyOrganization(accessToken);
 
-    return this.prisma.application.findMany({
+    const applications = await this.prisma.application.findMany({
       where: {
         jobId,
         organizationId: organization.id,
@@ -444,6 +446,46 @@ export class ApplicationsService {
         updatedAt: true,
       },
       orderBy: [{ submittedAt: "desc" }, { createdAt: "desc" }],
+    });
+
+    if (applications.length === 0) {
+      return [];
+    }
+
+    const profileIds = Array.from(
+      new Set(applications.map((app) => app.candidateProfileId)),
+    );
+    const userIds = Array.from(
+      new Set(applications.map((app) => app.identityUserId)),
+    );
+
+    const [profiles, users] = await Promise.all([
+      this.candidateClient.getProfilesBatch(profileIds),
+      this.identityClient.getUsersBatch(userIds),
+    ]);
+
+    const profileMap = new Map(
+      profiles.map((p) => [p.candidateProfileId, p]),
+    );
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    return applications.map((app) => {
+      const profile = profileMap.get(app.candidateProfileId);
+      const user = userMap.get(app.identityUserId);
+
+      return {
+        ...app,
+        firstName: user?.firstName ?? null,
+        lastName: user?.lastName ?? null,
+        email: user?.email ?? null,
+        headline: profile?.headline ?? null,
+        location: profile?.location ?? null,
+        professionalSummary: profile?.professionalSummary ?? null,
+        skills: profile?.skills ?? [],
+        experience: profile?.experience ?? [],
+        education: profile?.education ?? [],
+        certifications: profile?.certifications ?? [],
+      };
     });
   }
 
@@ -490,7 +532,29 @@ export class ApplicationsService {
       throw new NotFoundException("Application not found");
     }
 
-    return application;
+    const [profiles, users] = await Promise.all([
+      this.candidateClient.getProfilesBatch([application.candidateProfileId]),
+      this.identityClient.getUsersBatch([application.identityUserId]),
+    ]);
+
+    const profile = profiles.find(
+      (p) => p.candidateProfileId === application.candidateProfileId,
+    );
+    const user = users.find((u) => u.id === application.identityUserId);
+
+    return {
+      ...application,
+      firstName: user?.firstName ?? null,
+      lastName: user?.lastName ?? null,
+      email: user?.email ?? null,
+      headline: profile?.headline ?? null,
+      location: profile?.location ?? null,
+      professionalSummary: profile?.professionalSummary ?? null,
+      skills: profile?.skills ?? [],
+      experience: profile?.experience ?? [],
+      education: profile?.education ?? [],
+      certifications: profile?.certifications ?? [],
+    };
   }
 
   private validateScreeningAnswersForSubmission(

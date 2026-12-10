@@ -5,6 +5,7 @@ import { AppService } from './app.service.js';
 import { DatabaseModule } from './database/database.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { EmailModule } from './modules/email/email.module.js';
+import { InternalModule } from './modules/internal/internal.module.js';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { EmailModule } from './modules/email/email.module.js';
     DatabaseModule,
     AuthModule,
     EmailModule,
+    InternalModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -30,6 +30,50 @@ export interface CandidateResumeResponse {
   uploadedAt: string;
 }
 
+export interface InternalCandidateProfileItem {
+  candidateProfileId: string;
+  headline: string | null;
+  location: string | null;
+  professionalSummary: string | null;
+  skills: Array<{
+    id: string;
+    skillName: string;
+    proficiencyLevel?: string | null;
+    yearsOfExperience?: number | null;
+  }>;
+  experience: Array<{
+    id: string;
+    companyName: string;
+    jobTitle: string;
+    employmentType?: string | null;
+    location?: string | null;
+    startDate: string;
+    endDate?: string | null;
+    currentlyWorking: boolean;
+    description?: string | null;
+  }>;
+  education: Array<{
+    id: string;
+    institution: string;
+    degree: string;
+    fieldOfStudy?: string | null;
+    startDate: string;
+    endDate?: string | null;
+    currentlyStudying: boolean;
+    grade?: string | null;
+    description?: string | null;
+  }>;
+  certifications: Array<{
+    id: string;
+    name: string;
+    issuingOrganization: string;
+    issueDate: string;
+    expirationDate?: string | null;
+    credentialId?: string | null;
+    credentialUrl?: string | null;
+  }>;
+}
+
 @Injectable()
 export class CandidateClientService {
   private readonly baseUrl: string;
@@ -105,5 +149,60 @@ export class CandidateClientService {
       "/candidates/resumes",
       accessToken,
     );
+  }
+
+  async getProfilesBatch(
+    candidateProfileIds: string[],
+  ): Promise<InternalCandidateProfileItem[]> {
+    const uniqueIds = Array.from(new Set(candidateProfileIds));
+    if (uniqueIds.length === 0) {
+      return [];
+    }
+
+    const internalSecret = this.config
+      .get<string>("INTERNAL_SERVICE_SECRET")
+      ?.trim();
+    if (!internalSecret) {
+      throw new ServiceUnavailableException(
+        "Internal service authentication is not configured",
+      );
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(
+        `${this.baseUrl}/api/v1/internal/candidates/profiles/batch`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "x-internal-service-secret": internalSecret,
+          },
+          body: JSON.stringify({ candidateProfileIds: uniqueIds }),
+        },
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        "Candidate Service is currently unavailable",
+      );
+    }
+
+    if (!response.ok) {
+      throw new BadGatewayException(
+        "Unable to retrieve candidate profiles from Candidate Service",
+      );
+    }
+
+    try {
+      const data = (await response.json()) as {
+        profiles?: InternalCandidateProfileItem[];
+      };
+      return Array.isArray(data.profiles) ? data.profiles : [];
+    } catch {
+      throw new BadGatewayException(
+        "Candidate Service returned an invalid response",
+      );
+    }
   }
 }
