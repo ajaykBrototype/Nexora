@@ -363,12 +363,11 @@ export const RecruiterJobApplicationsPage: React.FC = () => {
 
                   <button
                     type="button"
-                    disabled
-                    title="Application detail view will be available in the next step."
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-700/50 text-slate-300 text-xs font-semibold cursor-not-allowed opacity-60 shrink-0 self-start"
+                    onClick={() => navigate(`/company/applications/${app.id}`)}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0D14] text-xs font-semibold transition-colors shrink-0 self-start"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    View Application (Coming Soon)
+                    View Application
                   </button>
                 </div>
               );

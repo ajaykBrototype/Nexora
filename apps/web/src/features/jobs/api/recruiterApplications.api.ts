@@ -72,12 +72,50 @@ export interface RecruiterJobApplicationItem {
   certifications: RecruiterCandidateCertification[];
 }
 
+export interface RecruiterApplicationAnswer {
+  id: string;
+  applicationId: string;
+  questionId: string;
+  answerText?: string | null;
+  selectedOptionIds: string[];
+}
+
+export interface RecruiterApplicationStatusHistoryItem {
+  id: string;
+  applicationId: string;
+  fromStatus?: string | null;
+  toStatus: string;
+  fromStageId?: string | null;
+  toStageId?: string | null;
+  changedByUserId: string;
+  note?: string | null;
+  createdAt: string;
+}
+
+export interface RecruiterApplicationDetail extends RecruiterJobApplicationItem {
+  resumeId?: string | null;
+  coverLetter?: string | null;
+  currentStageId?: string | null;
+  withdrawnAt?: string | null;
+  answers: RecruiterApplicationAnswer[];
+  statusHistory: RecruiterApplicationStatusHistoryItem[];
+}
+
 export const recruiterApplicationsApi = {
   async getApplicationsForJob(
     jobId: string,
   ): Promise<RecruiterJobApplicationItem[]> {
     const { data } = await apiClient.get<RecruiterJobApplicationItem[]>(
       `/applications/job/${jobId}`,
+    );
+    return data;
+  },
+
+  async getApplicationById(
+    applicationId: string,
+  ): Promise<RecruiterApplicationDetail> {
+    const { data } = await apiClient.get<RecruiterApplicationDetail>(
+      `/applications/${applicationId}`,
     );
     return data;
   },
