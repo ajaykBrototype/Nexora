@@ -12,14 +12,19 @@ import {
   ChevronLeft,
   ChevronRight,
   ArrowUpDown,
+  Bookmark,
 } from 'lucide-react';
 import { CandidateLayout } from '../components/CandidateLayout';
 import { jobsApi } from '@/features/jobs/services/jobsApi';
 import type { JobCategory, JobRecord } from '@/features/jobs/types/job.types';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { fetchSavedJobs, toggleSaveJob } from '../savedJobsSlice';
 
 export const CandidateDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const routerLocation = useLocation();
+  const dispatch = useAppDispatch();
+  const { savedJobIds, togglingIds } = useAppSelector((state) => state.savedJobs);
   const [searchParams] = useSearchParams();
   const [successMessage, setSuccessMessage] = useState<string | null>(
     () => (routerLocation.state as { successMessage?: string } | null)?.successMessage ?? null,
@@ -113,6 +118,10 @@ export const CandidateDashboardPage: React.FC = () => {
     const period = job.salaryPeriod ? `/${job.salaryPeriod.toLowerCase()}` : '';
     return `${currency} ${min} - ${max}${period}`;
   };
+
+  useEffect(() => {
+    void dispatch(fetchSavedJobs());
+  }, [dispatch]);
 
   return (
     <CandidateLayout>
@@ -297,7 +306,25 @@ export const CandidateDashboardPage: React.FC = () => {
                 (s) => s.requirementType === 'REQUIRED',
               );
 
-              return (
+  const handleToggleBookmark = async (
+    e: React.MouseEvent,
+    jobId: string,
+    title: string,
+  ) => {
+    e.stopPropagation();
+    if (togglingIds[jobId]) return;
+    const isCurrentlySaved = savedJobIds.includes(jobId);
+    const result = await dispatch(toggleSaveJob({ jobId, isCurrentlySaved }));
+    if (toggleSaveJob.fulfilled.match(result)) {
+      setSuccessMessage(
+        result.payload.saved
+          ? `Saved "${title}" to your Saved Jobs.`
+          : `Removed "${title}" from your Saved Jobs.`,
+      );
+    }
+  };
+
+  return (
                 <div
                   key={job.id}
                   onClick={() => navigate(`/candidate/jobs/${job.id}`)}
@@ -324,6 +351,32 @@ export const CandidateDashboardPage: React.FC = () => {
                       <span className="px-2.5 py-1 rounded-full bg-[#10141D] border border-slate-800 text-slate-300 text-[10px] font-mono">
                         {job.experienceLevel}
                       </span>
+                      <button
+                        type="button"
+                        disabled={Boolean(togglingIds[job.id])}
+                        onClick={(e) => void handleToggleBookmark(e, job.id, job.title)}
+                        title={
+                          savedJobIds.includes(job.id)
+                            ? 'Remove saved job'
+                            : 'Save job'
+                        }
+                        aria-label={
+                          savedJobIds.includes(job.id)
+                            ? 'Remove saved job'
+                            : 'Save job'
+                        }
+                        className={`p-1.5 rounded-lg border transition-colors disabled:opacity-50 ${
+                          savedJobIds.includes(job.id)
+                            ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]'
+                            : 'bg-[#10141D] border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
+                        }`}
+                      >
+                        <Bookmark
+                          className={`w-4 h-4 ${
+                            savedJobIds.includes(job.id) ? 'fill-current' : ''
+                          }`}
+                        />
+                      </button>
                     </div>
                   </div>
 

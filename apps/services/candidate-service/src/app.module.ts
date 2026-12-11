@@ -14,6 +14,7 @@ import { StorageModule } from "./storage/storage.module.js";
 import { ResumesModule } from "./resumes/resumes.module.js";
 import { PreferencesModule } from "./preferences/preferences.module.js";
 import { InternalModule } from "./internal/internal.module.js";
+import { SavedJobsModule } from "./saved-jobs/saved-jobs.module.js";
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { InternalModule } from "./internal/internal.module.js";
     ResumesModule,
     PreferencesModule,
     InternalModule,
+    SavedJobsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
