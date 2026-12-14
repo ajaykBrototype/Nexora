@@ -49,6 +49,11 @@ export const JobsLayout: React.FC<JobsLayoutProps> = ({ children }) => {
       path: '/company/applications',
       icon: Users,
     },
+    {
+      label: 'Team Management',
+      path: '/company/team',
+      icon: Building2,
+    },
   ];
 
   return (
@@ -75,7 +80,9 @@ export const JobsLayout: React.FC<JobsLayoutProps> = ({ children }) => {
                 ? location.pathname.startsWith('/company/jobs')
                 : item.path === '/company/applications'
                   ? location.pathname.startsWith('/company/applications')
-                  : location.pathname === item.path;
+                  : item.path === '/company/team'
+                    ? location.pathname.startsWith('/company/team')
+                    : location.pathname === item.path;
 
             return (
               <Link
