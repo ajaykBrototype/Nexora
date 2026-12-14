@@ -8,6 +8,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { OrganizationModule } from './modules/organization/organization.module.js';
 import { DocumentsModule } from './modules/documents/documents.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
+import { TeamModule } from './modules/team/team.module.js';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { AdminModule } from './modules/admin/admin.module.js';
     OrganizationModule,
     DocumentsModule,
     AdminModule,
+    TeamModule,
   ],
   controllers: [AppController],
   providers: [AppService],
