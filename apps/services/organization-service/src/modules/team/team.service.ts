@@ -782,6 +782,27 @@ export class TeamService {
     return { removed: true };
   }
 
+  async validateMembers(organizationId: string, userIds: string[]) {
+    const uniqueIds = Array.from(new Set(userIds));
+    const activeMembers = await this.prisma.organizationMember.findMany({
+      where: {
+        organizationId,
+        identityUserId: { in: uniqueIds },
+        isActive: true,
+      },
+      select: {
+        identityUserId: true,
+        role: true,
+      },
+    });
+
+    const validSet = new Set(activeMembers.map((m) => m.identityUserId));
+    const validUserIds = uniqueIds.filter((id) => validSet.has(id));
+    const invalidUserIds = uniqueIds.filter((id) => !validSet.has(id));
+
+    return { validUserIds, invalidUserIds };
+  }
+
   private async notifyAdminOfInvitationResponse(params: {
     invitedByIdentityUserId: string;
     recruiterName: string;

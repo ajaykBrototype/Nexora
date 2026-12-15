@@ -632,6 +632,48 @@ export class ApplicationsService {
     });
   }
 
+  async getInternalApplication(
+    applicationId: string,
+    organizationId?: string,
+  ) {
+    const application = await this.prisma.application.findFirst({
+      where: {
+        id: applicationId,
+        ...(organizationId ? { organizationId } : {}),
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        jobId: true,
+        identityUserId: true,
+        status: true,
+        currentStageId: true,
+        assignedRecruiterId: true,
+      },
+    });
+
+    if (!application) {
+      throw new NotFoundException("Application not found");
+    }
+
+    return application;
+  }
+
+  async getAssignedApplicationIdsForRecruiter(
+    organizationId: string,
+    recruiterId: string,
+  ): Promise<string[]> {
+    const rows = await this.prisma.application.findMany({
+      where: {
+        organizationId,
+        assignedRecruiterId: recruiterId,
+        status: { not: ApplicationStatus.DRAFT },
+      },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  }
+
   async getAssignedJobIdsForRecruiter(
     organizationId: string,
     recruiterId: string,

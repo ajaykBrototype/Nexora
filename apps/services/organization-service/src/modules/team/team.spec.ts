@@ -25,6 +25,8 @@ import {
   deriveOutboxKey,
   encryptOutboxPayload,
 } from './outbox-crypto.util.js';
+import { InternalServiceGuard } from '../../common/guards/internal-service.guard.js';
+import { InternalOrganizationsController } from './internal-organizations.controller.js';
 import { TeamController } from './team.controller.js';
 import { TeamEmailClient } from './team-email.client.js';
 import { TeamOutboxWorker } from './team-outbox.worker.js';
@@ -869,6 +871,45 @@ describe('TeamModule (Recruiter Invitations)', () => {
           joinedAt,
         },
       ]);
+    });
+  });
+
+  describe('Internal Member Validation', () => {
+    it('enforces InternalServiceGuard on InternalOrganizationsController', () => {
+      const guards = Reflect.getMetadata(
+        GUARDS_METADATA,
+        InternalOrganizationsController,
+      );
+      expect(guards).toEqual([InternalServiceGuard]);
+    });
+
+    it('returns validUserIds and invalidUserIds for active, inactive, missing, and cross-org users', async () => {
+      prisma.organizationMember.findMany.mockResolvedValueOnce([
+        { identityUserId: 'active-1', role: OrganizationMemberRole.RECRUITER },
+      ]);
+
+      const result = await service.validateMembers(orgId, [
+        'active-1',
+        'inactive-or-missing-or-other-org',
+      ]);
+
+      expect(prisma.organizationMember.findMany).toHaveBeenCalledWith({
+        where: {
+          organizationId: orgId,
+          identityUserId: {
+            in: ['active-1', 'inactive-or-missing-or-other-org'],
+          },
+          isActive: true,
+        },
+        select: {
+          identityUserId: true,
+          role: true,
+        },
+      });
+      expect(result).toEqual({
+        validUserIds: ['active-1'],
+        invalidUserIds: ['inactive-or-missing-or-other-org'],
+      });
     });
   });
 });

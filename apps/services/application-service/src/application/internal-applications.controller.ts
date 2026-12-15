@@ -27,4 +27,36 @@ export class InternalApplicationsController {
       recruiterId,
     );
   }
+
+  @Get("recruiter/:recruiterId/application-ids")
+  getAssignedApplicationIdsForRecruiter(
+    @Param("recruiterId") recruiterId: string,
+    @Query("organizationId") organizationId: string,
+    @Headers("x-internal-service-secret") secret?: string,
+  ) {
+    const expected = process.env.INTERNAL_SERVICE_SECRET?.trim();
+    if (!expected || !secret || secret.trim() !== expected) {
+      throw new UnauthorizedException("Invalid internal service secret");
+    }
+    return this.applicationsService.getAssignedApplicationIdsForRecruiter(
+      organizationId,
+      recruiterId,
+    );
+  }
+
+  @Get(":applicationId")
+  getInternalApplication(
+    @Param("applicationId") applicationId: string,
+    @Query("organizationId") organizationId: string,
+    @Headers("x-internal-service-secret") secret?: string,
+  ) {
+    const expected = process.env.INTERNAL_SERVICE_SECRET?.trim();
+    if (!expected || !secret || secret.trim() !== expected) {
+      throw new UnauthorizedException("Invalid internal service secret");
+    }
+    return this.applicationsService.getInternalApplication(
+      applicationId,
+      organizationId,
+    );
+  }
 }

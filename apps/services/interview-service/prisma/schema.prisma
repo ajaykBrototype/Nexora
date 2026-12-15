@@ -1,0 +1,124 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum InterviewMode {
+  VIDEO
+  PHONE
+  ONSITE
+}
+
+enum InterviewRoundType {
+  TECHNICAL
+  HR
+  MANAGERIAL
+  OTHER
+}
+
+enum InterviewerRole {
+  LEAD
+  PANELIST
+}
+
+enum InterviewRecommendation {
+  STRONG_YES
+  YES
+  HOLD
+  NO
+  STRONG_NO
+}
+
+model Interview {
+  id                String             @id @default(uuid()) @db.Uuid
+  applicationId     String             @map("application_id") @db.Uuid
+  jobId             String             @map("job_id") @db.Uuid
+  organizationId    String             @map("organization_id") @db.Uuid
+  candidateUserId   String             @map("candidate_user_id") @db.Uuid
+  stageId           String?            @map("stage_id") @db.Uuid
+  roundName         String             @map("round_name") @db.VarChar(160)
+  roundNumber       Int                @map("round_number")
+  roundType         InterviewRoundType @map("round_type")
+  mode              InterviewMode
+  status            InterviewStatus    @default(SCHEDULED)
+  scheduledAt       DateTime           @map("scheduled_at") @db.Timestamptz(3)
+  timezone          String             @db.VarChar(64)
+  durationMinutes   Int                @map("duration_minutes")
+  meetingLink       String?            @map("meeting_link") @db.VarChar(1000)
+  location          String?            @db.VarChar(500)
+  instructions      String?            @db.Text
+  scheduledByUserId String             @map("scheduled_by_user_id") @db.Uuid
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  interviewers    InterviewInterviewer[]
+  feedbacks       InterviewFeedback[]
+  scheduleHistory InterviewScheduleHistory[]
+
+  @@index([applicationId])
+  @@index([organizationId])
+  @@index([candidateUserId])
+  @@index([scheduledAt])
+  @@index([status])
+  @@index([organizationId, scheduledAt])
+  @@map("interviews")
+}
+
+model InterviewInterviewer {
+  id                String          @id @default(uuid()) @db.Uuid
+  interviewId       String          @map("interview_id") @db.Uuid
+  interviewerUserId String          @map("interviewer_user_id") @db.Uuid
+  role              InterviewerRole
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  @@unique([interviewId, interviewerUserId])
+  @@index([interviewerUserId])
+  @@map("interview_interviewers")
+}
+
+model InterviewFeedback {
+  id                   String                  @id @default(uuid()) @db.Uuid
+  interviewId          String                  @map("interview_id") @db.Uuid
+  reviewerUserId       String                  @map("reviewer_user_id") @db.Uuid
+  technicalRating      Int?                    @map("technical_rating")
+  communicationRating  Int?                    @map("communication_rating")
+  problemSolvingRating Int?                    @map("problem_solving_rating")
+  overallRating        Int                     @map("overall_rating")
+  recommendation       InterviewRecommendation
+  comments             String?                 @db.Text
+  createdAt            DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  @@unique([interviewId, reviewerUserId])
+  @@map("interview_feedbacks")
+}
+
+model InterviewScheduleHistory {
+  id                  String   @id @default(uuid()) @db.Uuid
+  interviewId         String   @map("interview_id") @db.Uuid
+  previousScheduledAt DateTime @map("previous_scheduled_at") @db.Timestamptz(3)
+  newScheduledAt      DateTime @map("new_scheduled_at") @db.Timestamptz(3)
+  changedByUserId     String   @map("changed_by_user_id") @db.Uuid
+  reason              String?  @db.VarChar(1000)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  @@index([interviewId, createdAt])
+  @@map("interview_schedule_history")
+}
