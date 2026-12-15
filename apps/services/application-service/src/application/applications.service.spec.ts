@@ -1144,4 +1144,91 @@ describe("ApplicationsService", () => {
       ).rejects.toThrow(ServiceUnavailableException);
     });
   });
+
+  describe("getApplicationResumeDownloadUrl (Recruiter Authorization)", () => {
+    const accessToken = "Bearer token";
+
+    it("allows OWNER and ADMIN without restricting by assignedRecruiterId", async () => {
+      for (const role of ["OWNER", "ADMIN"]) {
+        organizationClient.getMyOrganization.mockResolvedValueOnce({
+          id: organizationId,
+          membership: { role, isActive: true },
+        });
+        prisma.application.findFirst.mockResolvedValueOnce({
+          id: applicationId,
+          resumeFileName: "resume.pdf",
+          resumeStorageKey: "resumes/1.pdf",
+          resumeStorageVersionId: "ver-1",
+        });
+        candidateClient.generateInternalDownloadUrl.mockResolvedValueOnce({
+          downloadUrl: "https://signed-url",
+          expiresAt: "2026-12-15T12:00:00Z",
+        });
+
+        const res = await service.getApplicationResumeDownloadUrl(
+          accessToken,
+          applicationId,
+          "owner-or-admin-id",
+        );
+        expect(res.downloadUrl).toBe("https://signed-url");
+        expect(prisma.application.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              id: applicationId,
+              organizationId,
+              status: { not: ApplicationStatus.DRAFT },
+            },
+          }),
+        );
+      }
+    });
+
+    it("allows RECRUITER when assigned and rejects unassigned/other-recruiter/cross-org/DRAFT", async () => {
+      organizationClient.getMyOrganization.mockResolvedValueOnce({
+        id: organizationId,
+        membership: { role: "RECRUITER", isActive: true },
+      });
+      prisma.application.findFirst.mockResolvedValueOnce({
+        id: applicationId,
+        resumeFileName: "resume.pdf",
+        resumeStorageKey: "resumes/1.pdf",
+        resumeStorageVersionId: "ver-1",
+      });
+      candidateClient.generateInternalDownloadUrl.mockResolvedValueOnce({
+        downloadUrl: "https://signed-url",
+        expiresAt: "2026-12-15T12:00:00Z",
+      });
+
+      const res = await service.getApplicationResumeDownloadUrl(
+        accessToken,
+        applicationId,
+        "recruiter-1",
+      );
+      expect(res.downloadUrl).toBe("https://signed-url");
+      expect(prisma.application.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: applicationId,
+            organizationId,
+            assignedRecruiterId: "recruiter-1",
+            status: { not: ApplicationStatus.DRAFT },
+          },
+        }),
+      );
+
+      organizationClient.getMyOrganization.mockResolvedValueOnce({
+        id: organizationId,
+        membership: { role: "RECRUITER", isActive: true },
+      });
+      prisma.application.findFirst.mockResolvedValueOnce(null);
+
+      await expect(
+        service.getApplicationResumeDownloadUrl(
+          accessToken,
+          applicationId,
+          "recruiter-1",
+        ),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
 });

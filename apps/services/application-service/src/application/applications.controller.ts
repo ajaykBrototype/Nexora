@@ -112,6 +112,7 @@ getApplicationResumeDownloadUrl(
   return this.applicationsService.getApplicationResumeDownloadUrl(
     request.headers.authorization ?? "",
     applicationId,
+    request.user.userId,
   );
 }
 

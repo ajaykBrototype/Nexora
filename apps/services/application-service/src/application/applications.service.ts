@@ -624,14 +624,17 @@ export class ApplicationsService {
   async getApplicationResumeDownloadUrl(
     accessToken: string,
     applicationId: string,
+    userId?: string,
   ) {
     const organization =
       await this.organizationClient.getMyOrganization(accessToken);
+    const isRecruiter = organization.membership?.role === "RECRUITER";
 
     const application = await this.prisma.application.findFirst({
       where: {
         id: applicationId,
         organizationId: organization.id,
+        ...(isRecruiter && userId ? { assignedRecruiterId: userId } : {}),
         status: {
           not: ApplicationStatus.DRAFT,
         },
