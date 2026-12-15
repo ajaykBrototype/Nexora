@@ -20,8 +20,20 @@ import { jobsApi } from '../services/jobsApi';
 import {
   recruiterApplicationsApi,
   type RecruiterApplicationDetail,
+  type RecruiterApplicationStatus,
 } from '../api/recruiterApplications.api';
 import type { JobRecord, JobScreeningQuestion } from '../types/job.types';
+
+const ALLOWED_STATUS_TRANSITIONS: Record<string, RecruiterApplicationStatus[]> = {
+  DRAFT: [],
+  SUBMITTED: ['UNDER_REVIEW', 'SHORTLISTED', 'INTERVIEW', 'OFFERED', 'REJECTED'],
+  UNDER_REVIEW: ['SHORTLISTED', 'INTERVIEW', 'OFFERED', 'REJECTED'],
+  SHORTLISTED: ['INTERVIEW', 'OFFERED', 'REJECTED'],
+  INTERVIEW: ['SHORTLISTED', 'OFFERED', 'REJECTED'],
+  OFFERED: ['REJECTED'],
+  REJECTED: [],
+  WITHDRAWN: [],
+};
 
 const STATUS_BADGES: Record<string, string> = {
   SUBMITTED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
@@ -77,6 +89,13 @@ export const RecruiterApplicationDetailPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [downloadingResume, setDownloadingResume] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
+  const [selectedStatus, setSelectedStatus] = useState<string>('');
+  const [selectedStageId, setSelectedStageId] = useState<string>('');
+  const [statusNote, setStatusNote] = useState<string>('');
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusSuccess, setStatusSuccess] = useState<string | null>(null);
+  const [isConflictError, setIsConflictError] = useState(false);
 
   const fetchDetail = useCallback(async () => {
     if (!applicationId) return;
@@ -135,6 +154,59 @@ export const RecruiterApplicationDetailPage: React.FC = () => {
   const sortedHistory = [...(application?.statusHistory ?? [])].sort(
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
   );
+
+  const sortedStages = [...(job?.hiringStages ?? [])].sort(
+    (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0),
+  );
+  const stageNameMap = new Map(sortedStages.map((s) => [s.id, s.name]));
+  const allowedNextStatuses = application
+    ? (ALLOWED_STATUS_TRANSITIONS[application.status] ?? [])
+    : [];
+  const currentStageName = application?.currentStageId
+    ? (stageNameMap.get(application.currentStageId) ?? application.currentStageId)
+    : 'Not assigned';
+
+  useEffect(() => {
+    if (!application) return;
+    const next = ALLOWED_STATUS_TRANSITIONS[application.status] ?? [];
+    setSelectedStatus(next[0] ?? '');
+    setSelectedStageId(application.currentStageId ?? '');
+    setStatusNote('');
+    setStatusError(null);
+    setStatusSuccess(null);
+    setIsConflictError(false);
+  }, [application]);
+
+  const handleUpdateStatus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!application || !selectedStatus || updatingStatus) return;
+
+    setUpdatingStatus(true);
+    setStatusError(null);
+    setStatusSuccess(null);
+    setIsConflictError(false);
+
+    try {
+      await recruiterApplicationsApi.updateApplicationStatus(application.id, {
+        status: selectedStatus as RecruiterApplicationStatus,
+        ...(selectedStageId ? { stageId: selectedStageId } : {}),
+        ...(statusNote.trim() ? { note: statusNote.trim() } : {}),
+      });
+      setStatusSuccess('Application status updated.');
+      await fetchDetail();
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        setIsConflictError(true);
+        setStatusError(
+          'This application was updated elsewhere. Please refresh to load the latest state.',
+        );
+      } else {
+        setStatusError(extractError(err));
+      }
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
 
   const badgeClass =
     (application && STATUS_BADGES[application.status]) ??
@@ -447,6 +519,165 @@ export const RecruiterApplicationDetailPage: React.FC = () => {
                 )}
               </section>
 
+              {/* Section E2: Hiring Pipeline */}
+              <section className="p-6 rounded-2xl bg-[#1B222D] border border-slate-800/80 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-white">Hiring Pipeline</h2>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-slate-400">
+                      Current Stage:{' '}
+                      <span className="text-white font-medium">{currentStageName}</span>
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${badgeClass}`}
+                    >
+                      {application.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                </div>
+
+                {sortedStages.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {sortedStages.map((stage, idx) => {
+                      const currentIdx = application.currentStageId
+                        ? sortedStages.findIndex((s) => s.id === application.currentStageId)
+                        : -1;
+                      const isCurrent = idx === currentIdx;
+                      const isCompleted = currentIdx !== -1 && idx < currentIdx;
+
+                      return (
+                        <React.Fragment key={stage.id}>
+                          <span
+                            className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                              isCurrent
+                                ? 'bg-[#10B981]/15 text-[#10B981] border-[#10B981]/50 font-semibold'
+                                : isCompleted
+                                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                                  : 'bg-[#10141D] text-slate-400 border-slate-800'
+                            }`}
+                          >
+                            {idx + 1}. {stage.name}
+                          </span>
+                          {idx < sortedStages.length - 1 && (
+                            <span className="text-slate-600 text-xs">→</span>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {statusError && (
+                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex flex-wrap items-center justify-between gap-2">
+                    <span>{statusError}</span>
+                    {isConflictError && (
+                      <button
+                        type="button"
+                        onClick={() => void fetchDetail()}
+                        className="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-200 font-semibold"
+                      >
+                        Refresh
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {statusSuccess && (
+                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
+                    {statusSuccess}
+                  </div>
+                )}
+
+                {allowedNextStatuses.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    This application is in a terminal or draft state ({application.status.replace(/_/g, ' ')}) and cannot be transitioned further.
+                  </p>
+                ) : (
+                  <form onSubmit={handleUpdateStatus} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label
+                          htmlFor="pipeline-status"
+                          className="block text-xs font-medium text-slate-300 mb-1.5"
+                        >
+                          New Status
+                        </label>
+                        <select
+                          id="pipeline-status"
+                          value={selectedStatus}
+                          disabled={updatingStatus}
+                          onChange={(e) => setSelectedStatus(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-[#10141D] border border-slate-700/80 text-xs text-white focus:outline-none focus:border-[#10B981] disabled:opacity-50"
+                        >
+                          {allowedNextStatuses.map((s) => (
+                            <option key={s} value={s}>
+                              {s.replace(/_/g, ' ')}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="pipeline-stage"
+                          className="block text-xs font-medium text-slate-300 mb-1.5"
+                        >
+                          Hiring Stage (Optional)
+                        </label>
+                        <select
+                          id="pipeline-stage"
+                          value={selectedStageId}
+                          disabled={updatingStatus || sortedStages.length === 0}
+                          onChange={(e) => setSelectedStageId(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-[#10141D] border border-slate-700/80 text-xs text-white focus:outline-none focus:border-[#10B981] disabled:opacity-50"
+                        >
+                          <option value="">
+                            {sortedStages.length === 0
+                              ? 'No hiring stages configured'
+                              : 'Keep current stage'}
+                          </option>
+                          {sortedStages.map((stage) => (
+                            <option key={stage.id} value={stage.id}>
+                              {stage.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="pipeline-note"
+                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                      >
+                        Internal Note (Optional)
+                      </label>
+                      <textarea
+                        id="pipeline-note"
+                        rows={3}
+                        maxLength={2000}
+                        disabled={updatingStatus}
+                        value={statusNote}
+                        onChange={(e) => setStatusNote(e.target.value)}
+                        placeholder="Add an internal note about this status or stage change..."
+                        className="w-full px-3 py-2 rounded-xl bg-[#10141D] border border-slate-700/80 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#10B981] disabled:opacity-50"
+                      />
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={updatingStatus || !selectedStatus}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0D14] text-xs font-semibold transition-colors disabled:opacity-50"
+                      >
+                        {updatingStatus && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        Update Status
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </section>
+
               {/* Section F: Application Status History */}
               <section className="p-6 rounded-2xl bg-[#1B222D] border border-slate-800/80 space-y-4">
                 <h2 className="text-base font-bold text-white inline-flex items-center gap-2">
@@ -457,24 +688,39 @@ export const RecruiterApplicationDetailPage: React.FC = () => {
                   <p className="text-xs text-slate-400">No status history recorded.</p>
                 ) : (
                   <ol className="space-y-3 border-l border-slate-700 pl-4 ml-1.5">
-                    {sortedHistory.map((item) => (
-                      <li key={item.id} className="text-xs space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-white">
-                            {item.fromStatus
-                              ? `${item.fromStatus.replace(/_/g, ' ')} → ${item.toStatus.replace(/_/g, ' ')}`
-                              : item.toStatus.replace(/_/g, ' ')}
-                          </span>
-                          <span className="text-slate-500">
-                            {formatDateTime(item.createdAt)}
-                          </span>
-                        </div>
-                        {item.note && <p className="text-slate-300">{item.note}</p>}
-                        <p className="text-[11px] text-slate-500">
-                          Changed by: <span className="font-mono">{item.changedByUserId}</span>
-                        </p>
-                      </li>
-                    ))}
+                    {sortedHistory.map((item) => {
+                      const fromStage = item.fromStageId
+                        ? (stageNameMap.get(item.fromStageId) ?? item.fromStageId)
+                        : null;
+                      const toStage = item.toStageId
+                        ? (stageNameMap.get(item.toStageId) ?? item.toStageId)
+                        : null;
+                      return (
+                        <li key={item.id} className="text-xs space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-white">
+                              {item.fromStatus
+                                ? `${item.fromStatus.replace(/_/g, ' ')} → ${item.toStatus.replace(/_/g, ' ')}`
+                                : item.toStatus.replace(/_/g, ' ')}
+                            </span>
+                            {(fromStage || toStage) && (
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                                {fromStage && toStage && fromStage !== toStage
+                                  ? `${fromStage} → ${toStage}`
+                                  : (toStage ?? fromStage)}
+                              </span>
+                            )}
+                            <span className="text-slate-500">
+                              {formatDateTime(item.createdAt)}
+                            </span>
+                          </div>
+                          {item.note && <p className="text-slate-300">{item.note}</p>}
+                          <p className="text-[11px] text-slate-500">
+                            Changed by: <span className="font-mono">{item.changedByUserId}</span>
+                          </p>
+                        </li>
+                      );
+                    })}
                   </ol>
                 )}
               </section>

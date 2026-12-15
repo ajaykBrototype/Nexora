@@ -794,6 +794,34 @@ export class JobsService {
     };
   }
 
+  async getInternalJobStages(jobId: string, organizationId?: string) {
+    const job = await this.prisma.job.findFirst({
+      where: {
+        id: jobId,
+        ...(organizationId ? { organizationId } : {}),
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        status: true,
+        hiringStages: {
+          select: {
+            id: true,
+            name: true,
+            sortOrder: true,
+          },
+          orderBy: { sortOrder: 'asc' },
+        },
+      },
+    });
+
+    if (!job) {
+      throw new NotFoundException('Job not found');
+    }
+
+    return job;
+  }
+
   async findPublicJobById(jobId: string) {
     const now = new Date();
     const job = await this.prisma.job.findFirst({

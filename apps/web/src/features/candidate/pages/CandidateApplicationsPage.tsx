@@ -10,6 +10,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { CandidateLayout } from '../components/CandidateLayout';
+import { jobsApi } from '@/features/jobs/services/jobsApi';
 import {
   applicationsApi,
   type ApplicationDraftResponse,
@@ -60,19 +61,70 @@ function extractError(err: unknown): string {
   return err instanceof Error ? err.message : 'Failed to load applications';
 }
 
+const WITHDRAW_ELIGIBLE_STATUSES: ApplicationStatus[] = [
+  'SUBMITTED',
+  'UNDER_REVIEW',
+  'SHORTLISTED',
+  'INTERVIEW',
+  'OFFERED',
+];
+
 export const CandidateApplicationsPage: React.FC = () => {
   const navigate = useNavigate();
   const [applications, setApplications] = useState<ApplicationDraftResponse[]>([]);
+  const [jobTitles, setJobTitles] = useState<Record<string, string>>({});
   const [statusFilter, setStatusFilter] = useState<'ALL' | ApplicationStatus>('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [confirmWithdrawApp, setConfirmWithdrawApp] =
+    useState<ApplicationDraftResponse | null>(null);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [withdrawSuccess, setWithdrawSuccess] = useState<string | null>(null);
+
+  const handleConfirmWithdraw = async () => {
+    if (!confirmWithdrawApp || withdrawing) return;
+    setWithdrawing(true);
+    setWithdrawError(null);
+    setWithdrawSuccess(null);
+    try {
+      await applicationsApi.withdrawApplication(confirmWithdrawApp.id);
+      const updated = await applicationsApi.getMyApplications();
+      setApplications(updated);
+      setWithdrawSuccess('Application withdrawn successfully.');
+      setConfirmWithdrawApp(null);
+    } catch (err) {
+      setWithdrawError(extractError(err));
+      setConfirmWithdrawApp(null);
+    } finally {
+      setWithdrawing(false);
+    }
+  };
 
   useEffect(() => {
     setLoading(true);
     setError(null);
     applicationsApi
       .getMyApplications()
-      .then((data) => setApplications(data))
+      .then(async (data) => {
+        setApplications(data);
+        const uniqueJobIds = Array.from(new Set(data.map((app) => app.jobId)));
+        const entries = await Promise.all(
+          uniqueJobIds.map(async (id) => {
+            try {
+              const job = await jobsApi.getPublicJobById(id);
+              return [id, job.title] as const;
+            } catch {
+              return [id, ''] as const;
+            }
+          }),
+        );
+        const map: Record<string, string> = {};
+        for (const [id, title] of entries) {
+          if (title) map[id] = title;
+        }
+        setJobTitles(map);
+      })
       .catch((err) => setError(extractError(err)))
       .finally(() => setLoading(false));
   }, []);
@@ -166,9 +218,15 @@ export const CandidateApplicationsPage: React.FC = () => {
                       >
                         {app.status.replace(/_/g, ' ')}
                       </span>
-                      <span className="text-xs text-slate-400">
-                        Job ID: <span className="text-slate-200 font-mono">{app.jobId}</span>
-                      </span>
+                      {jobTitles[app.jobId] ? (
+                        <span className="text-sm font-semibold text-white">
+                          {jobTitles[app.jobId]}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">
+                          Job ID: <span className="text-slate-200 font-mono">{app.jobId}</span>
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
@@ -213,13 +271,74 @@ export const CandidateApplicationsPage: React.FC = () => {
                         Continue Editing
                       </button>
                     )}
+                    {WITHDRAW_ELIGIBLE_STATUSES.includes(
+                      app.status as ApplicationStatus,
+                    ) && (
+                      <button
+                        type="button"
+                        disabled={withdrawing}
+                        onClick={() => {
+                          setWithdrawError(null);
+                          setWithdrawSuccess(null);
+                          setConfirmWithdrawApp(app);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-semibold transition-colors disabled:opacity-50"
+                      >
+                        Withdraw
+                      </button>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
         )}
+        {withdrawError && (
+          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+            {withdrawError}
+          </div>
+        )}
+        {withdrawSuccess && (
+          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
+            {withdrawSuccess}
+          </div>
+        )}
       </div>
+
+      {confirmWithdrawApp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#171D27] border border-slate-800 p-6 space-y-4 shadow-2xl">
+            <h3 className="text-base font-bold text-white">Withdraw Application</h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Are you sure you want to withdraw your application for{' '}
+              <span className="font-semibold text-white">
+                {jobTitles[confirmWithdrawApp.jobId] ?? 'this job'}
+              </span>
+              ? This will change your application status to{' '}
+              <span className="font-semibold text-amber-300">WITHDRAWN</span> and cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={withdrawing}
+                onClick={() => setConfirmWithdrawApp(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={withdrawing}
+                onClick={() => void handleConfirmWithdraw()}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0A0D14] text-xs font-semibold disabled:opacity-50"
+              >
+                {withdrawing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Confirm Withdrawal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </CandidateLayout>
   );
 };

@@ -12,6 +12,8 @@ import type { Request } from "express";
 import { ApplicationsService } from "./applications.service.js";
 import { AssignRecruiterDto } from "./dto/assign-recruiter.dto.js";
 import { CreateApplicationDto } from "./dto/create-application.dto.js";
+import { UpdateApplicationStatusDto } from "./dto/update-application-status.dto.js";
+import { WithdrawApplicationDto } from "./dto/withdraw-application.dto.js";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard.js";
 import { CandidateRoleGuard } from "../auth/guards/candidate-role.guard.js";
 import { CompanyUserGuard } from "../auth/guards/company-user.guard.js";
@@ -90,6 +92,20 @@ submitApplication(
   );
 }
 
+@Post(":applicationId/withdraw")
+@UseGuards(CandidateRoleGuard)
+withdrawApplication(
+  @Req() request: AuthenticatedRequest,
+  @Param("applicationId") applicationId: string,
+  @Body() dto: WithdrawApplicationDto,
+) {
+  return this.applicationsService.withdrawApplication(
+    request.user.userId,
+    applicationId,
+    dto?.note,
+  );
+}
+
 @Get("job/:jobId")
 @UseGuards(CompanyUserGuard)
 getApplicationsForJob(
@@ -113,6 +129,21 @@ getApplicationResumeDownloadUrl(
     request.headers.authorization ?? "",
     applicationId,
     request.user.userId,
+  );
+}
+
+@Patch(":applicationId/status")
+@UseGuards(CompanyUserGuard)
+updateApplicationStatus(
+  @Req() request: AuthenticatedRequest,
+  @Param("applicationId") applicationId: string,
+  @Body() dto: UpdateApplicationStatusDto,
+) {
+  return this.applicationsService.updateApplicationStatus(
+    request.headers.authorization ?? "",
+    request.user.userId,
+    applicationId,
+    dto,
   );
 }
 

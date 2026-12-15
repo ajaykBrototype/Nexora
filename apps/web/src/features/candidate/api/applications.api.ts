@@ -98,4 +98,15 @@ export const applicationsApi = {
     );
     return data;
   },
+
+  async withdrawApplication(
+    applicationId: string,
+    note?: string,
+  ): Promise<ApplicationDraftResponse> {
+    const { data } = await apiClient.post<ApplicationDraftResponse>(
+      `/applications/${applicationId}/withdraw`,
+      note?.trim() ? { note: note.trim() } : {},
+    );
+    return data;
+  },
 };

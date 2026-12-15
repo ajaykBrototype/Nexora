@@ -20,6 +20,40 @@ import { ApplicationStatus } from "../generated/prisma/enums.js";
 
 import type { CreateApplicationDto } from "./dto/create-application.dto.js";
 import type { UpdateApplicationDto } from "./dto/update-application.dto.js";
+import type { UpdateApplicationStatusDto } from "./dto/update-application-status.dto.js";
+
+const ALLOWED_STATUS_TRANSITIONS: Record<
+  ApplicationStatus,
+  ApplicationStatus[]
+> = {
+  [ApplicationStatus.DRAFT]: [],
+  [ApplicationStatus.SUBMITTED]: [
+    ApplicationStatus.UNDER_REVIEW,
+    ApplicationStatus.SHORTLISTED,
+    ApplicationStatus.INTERVIEW,
+    ApplicationStatus.OFFERED,
+    ApplicationStatus.REJECTED,
+  ],
+  [ApplicationStatus.UNDER_REVIEW]: [
+    ApplicationStatus.SHORTLISTED,
+    ApplicationStatus.INTERVIEW,
+    ApplicationStatus.OFFERED,
+    ApplicationStatus.REJECTED,
+  ],
+  [ApplicationStatus.SHORTLISTED]: [
+    ApplicationStatus.INTERVIEW,
+    ApplicationStatus.OFFERED,
+    ApplicationStatus.REJECTED,
+  ],
+  [ApplicationStatus.INTERVIEW]: [
+    ApplicationStatus.SHORTLISTED,
+    ApplicationStatus.OFFERED,
+    ApplicationStatus.REJECTED,
+  ],
+  [ApplicationStatus.OFFERED]: [ApplicationStatus.REJECTED],
+  [ApplicationStatus.REJECTED]: [],
+  [ApplicationStatus.WITHDRAWN]: [],
+};
 
 @Injectable()
 export class ApplicationsService {
@@ -417,6 +451,182 @@ export class ApplicationsService {
               createdAt: "desc",
             },
           },
+        },
+      });
+    });
+  }
+
+  async withdrawApplication(
+    userId: string,
+    applicationId: string,
+    note?: string,
+  ) {
+    const now = new Date();
+    const eligibleStatuses: ApplicationStatus[] = [
+      ApplicationStatus.SUBMITTED,
+      ApplicationStatus.UNDER_REVIEW,
+      ApplicationStatus.SHORTLISTED,
+      ApplicationStatus.INTERVIEW,
+      ApplicationStatus.OFFERED,
+    ];
+
+    return this.prisma.$transaction(async (tx) => {
+      const application = await tx.application.findUnique({
+        where: { id: applicationId },
+        select: {
+          id: true,
+          identityUserId: true,
+          status: true,
+          currentStageId: true,
+        },
+      });
+
+      if (!application || application.identityUserId !== userId) {
+        throw new NotFoundException("Application not found");
+      }
+
+      if (!eligibleStatuses.includes(application.status)) {
+        throw new BadRequestException(
+          `Cannot withdraw application with status '${application.status}'`,
+        );
+      }
+
+      const updated = await tx.application.updateMany({
+        where: {
+          id: application.id,
+          identityUserId: userId,
+          status: application.status,
+        },
+        data: {
+          status: ApplicationStatus.WITHDRAWN,
+          withdrawnAt: now,
+        },
+      });
+
+      if (updated.count === 0) {
+        throw new ConflictException(
+          "Application status was modified concurrently; please retry",
+        );
+      }
+
+      await tx.applicationStatusHistory.create({
+        data: {
+          applicationId: application.id,
+          fromStatus: application.status,
+          toStatus: ApplicationStatus.WITHDRAWN,
+          fromStageId: application.currentStageId,
+          toStageId: null,
+          changedByUserId: userId,
+          note: note?.trim() || null,
+        },
+      });
+
+      return tx.application.findUniqueOrThrow({
+        where: { id: application.id },
+        select: {
+          id: true,
+          status: true,
+          withdrawnAt: true,
+          updatedAt: true,
+        },
+      });
+    });
+  }
+
+  async updateApplicationStatus(
+    accessToken: string,
+    userId: string,
+    applicationId: string,
+    dto: UpdateApplicationStatusDto,
+  ) {
+    const organization =
+      await this.organizationClient.getMyOrganization(accessToken);
+    const isRecruiter = organization.membership?.role === "RECRUITER";
+
+    return this.prisma.$transaction(async (tx) => {
+      const application = await tx.application.findFirst({
+        where: {
+          id: applicationId,
+          organizationId: organization.id,
+        },
+        select: {
+          id: true,
+          jobId: true,
+          status: true,
+          currentStageId: true,
+          assignedRecruiterId: true,
+        },
+      });
+
+      if (!application) {
+        throw new NotFoundException("Application not found");
+      }
+
+      if (isRecruiter && application.assignedRecruiterId !== userId) {
+        throw new ForbiddenException(
+          "You are not assigned to this application",
+        );
+      }
+
+      const allowed = ALLOWED_STATUS_TRANSITIONS[application.status] ?? [];
+      if (!allowed.includes(dto.status)) {
+        throw new BadRequestException(
+          `Cannot transition application from ${application.status} to ${dto.status}`,
+        );
+      }
+
+      if (dto.stageId) {
+        const job = await this.jobClient.getInternalJobStages(
+          application.jobId,
+          organization.id,
+        );
+        const stageExists = (job.hiringStages ?? []).some(
+          (stage) => stage.id === dto.stageId,
+        );
+        if (!stageExists) {
+          throw new BadRequestException(
+            "Invalid hiring stage for this job",
+          );
+        }
+      }
+
+      const updated = await tx.application.updateMany({
+        where: {
+          id: application.id,
+          status: application.status,
+        },
+        data: {
+          status: dto.status,
+          ...(dto.stageId ? { currentStageId: dto.stageId } : {}),
+        },
+      });
+
+      if (updated.count === 0) {
+        throw new ConflictException(
+          "Application status was modified concurrently; please retry",
+        );
+      }
+
+      const toStageId = dto.stageId ?? application.currentStageId ?? null;
+      await tx.applicationStatusHistory.create({
+        data: {
+          applicationId: application.id,
+          fromStatus: application.status,
+          toStatus: dto.status,
+          fromStageId: application.currentStageId,
+          toStageId,
+          changedByUserId: userId,
+          note: dto.note?.trim() || null,
+        },
+      });
+
+      return tx.application.findUniqueOrThrow({
+        where: { id: application.id },
+        select: {
+          id: true,
+          status: true,
+          currentStageId: true,
+          updatedAt: true,
         },
       });
     });

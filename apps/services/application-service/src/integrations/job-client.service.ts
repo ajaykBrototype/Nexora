@@ -91,4 +91,54 @@ export class JobClientService {
       );
     }
   }
+
+  async getInternalJobStages(
+    jobId: string,
+    organizationId: string,
+  ): Promise<{
+    id: string;
+    organizationId: string;
+    status: string;
+    hiringStages: JobHiringStage[];
+  }> {
+    const secret = this.config.get<string>("INTERNAL_SERVICE_SECRET")?.trim();
+    if (!secret) {
+      throw new ServiceUnavailableException(
+        "Internal service authentication is not configured",
+      );
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(
+        `${this.baseUrl}/api/v1/jobs/internal/${jobId}/stages?organizationId=${encodeURIComponent(organizationId)}`,
+        {
+          headers: {
+            Accept: "application/json",
+            "x-internal-service-secret": secret,
+          },
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        "Job Service is currently unavailable",
+      );
+    }
+
+    if (response.status === 404) {
+      throw new NotFoundException("Job not found");
+    }
+
+    if (!response.ok) {
+      throw new BadGatewayException("Unable to retrieve job hiring stages");
+    }
+
+    return (await response.json()) as {
+      id: string;
+      organizationId: string;
+      status: string;
+      hiringStages: JobHiringStage[];
+    };
+  }
 }

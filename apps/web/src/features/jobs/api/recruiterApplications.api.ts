@@ -108,6 +108,19 @@ export interface RecruiterResumeDownloadResponse {
   fileName: string;
 }
 
+export interface UpdateApplicationStatusPayload {
+  status: RecruiterApplicationStatus;
+  stageId?: string;
+  note?: string;
+}
+
+export interface UpdateApplicationStatusResponse {
+  id: string;
+  status: RecruiterApplicationStatus | string;
+  currentStageId: string | null;
+  updatedAt: string;
+}
+
 export const recruiterApplicationsApi = {
   async getApplicationsForJob(
     jobId: string,
@@ -126,6 +139,17 @@ export const recruiterApplicationsApi = {
       id: string;
       assignedRecruiterId: string | null;
     }>(`/applications/${applicationId}/assign-recruiter`, { recruiterId });
+    return data;
+  },
+
+  async updateApplicationStatus(
+    applicationId: string,
+    payload: UpdateApplicationStatusPayload,
+  ): Promise<UpdateApplicationStatusResponse> {
+    const { data } = await apiClient.patch<UpdateApplicationStatusResponse>(
+      `/applications/${applicationId}/status`,
+      payload,
+    );
     return data;
   },
 
