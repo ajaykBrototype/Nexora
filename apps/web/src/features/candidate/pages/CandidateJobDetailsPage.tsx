@@ -15,6 +15,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { CandidateLayout } from '../components/CandidateLayout';
+import { apiClient } from '@/services/api/axios';
 import { jobsApi } from '@/features/jobs/services/jobsApi';
 import type { JobRecord } from '@/features/jobs/types/job.types';
 
@@ -23,6 +24,7 @@ export const CandidateJobDetailsPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [job, setJob] = useState<JobRecord | null>(null);
+  const [companyName, setCompanyName] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,11 +33,25 @@ export const CandidateJobDetailsPage: React.FC = () => {
     let cancelled = false;
     setIsLoading(true);
     setError(null);
+    setCompanyName(null);
 
     jobsApi
       .getPublicJobById(jobId)
-      .then((data) => {
-        if (!cancelled) setJob(data);
+      .then(async (data) => {
+        if (cancelled) return;
+        setJob(data);
+        if (data.organizationId) {
+          try {
+            const res = await apiClient.get<{ name?: string }>(
+              `/organizations/public/${data.organizationId}`,
+            );
+            if (!cancelled && res.data?.name) {
+              setCompanyName(res.data.name);
+            }
+          } catch {
+            // Keep companyName null if lookup fails
+          }
+        }
       })
       .catch(() => {
         if (!cancelled) {
@@ -116,6 +132,9 @@ export const CandidateJobDetailsPage: React.FC = () => {
             <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
               {job.title}
             </h1>
+            {companyName && (
+              <p className="text-sm font-medium text-slate-200">{companyName}</p>
+            )}
             <p className="text-xs text-slate-400">
               {job.category?.name || 'General'}
               {job.department ? ` • ${job.department}` : ''} • Posted{' '}

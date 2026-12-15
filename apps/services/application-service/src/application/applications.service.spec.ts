@@ -1145,6 +1145,369 @@ describe("ApplicationsService", () => {
     });
   });
 
+  describe("updateApplicationStatus", () => {
+    const accessToken = "Bearer token";
+    const actorUserId = "actor-user-1";
+
+    it("transitions status atomically, validates stage, and records history for OWNER/ADMIN", async () => {
+      organizationClient.getMyOrganization.mockResolvedValue({
+        id: organizationId,
+        membership: { role: "OWNER", isActive: true },
+      });
+      tx.application.findFirst = vi.fn().mockResolvedValue({
+        id: applicationId,
+        jobId,
+        status: ApplicationStatus.SUBMITTED,
+        currentStageId: null,
+        assignedRecruiterId: null,
+      });
+      jobClient.getInternalJobStages = vi.fn().mockResolvedValue({
+        id: jobId,
+        organizationId,
+        status: "PUBLISHED",
+        hiringStages: [{ id: "stage-1", name: "Screening", sortOrder: 1 }],
+      });
+      tx.application.updateMany = vi.fn().mockResolvedValue({ count: 1 });
+      tx.application.findUniqueOrThrow = vi.fn().mockResolvedValue({
+        id: applicationId,
+        status: ApplicationStatus.UNDER_REVIEW,
+        currentStageId: "stage-1",
+        updatedAt: new Date(),
+      });
+
+      const res = await service.updateApplicationStatus(
+        accessToken,
+        actorUserId,
+        applicationId,
+        {
+          status: ApplicationStatus.UNDER_REVIEW,
+          stageId: "stage-1",
+          note: "Initial screening completed",
+        },
+      );
+
+      expect(res.status).toBe(ApplicationStatus.UNDER_REVIEW);
+      expect(tx.applicationStatusHistory.create).toHaveBeenCalledWith({
+        data: {
+          applicationId,
+          fromStatus: ApplicationStatus.SUBMITTED,
+          toStatus: ApplicationStatus.UNDER_REVIEW,
+          fromStageId: null,
+          toStageId: "stage-1",
+          changedByUserId: actorUserId,
+          note: "Initial screening completed",
+        },
+      });
+    });
+
+    it("rejects transitions from DRAFT, REJECTED, WITHDRAWN, and invalid transitions", async () => {
+      organizationClient.getMyOrganization.mockResolvedValue({
+        id: organizationId,
+        membership: { role: "ADMIN", isActive: true },
+      });
+
+      for (const status of [
+        ApplicationStatus.DRAFT,
+        ApplicationStatus.REJECTED,
+        ApplicationStatus.WITHDRAWN,
+      ]) {
+        tx.application.findFirst = vi.fn().mockResolvedValueOnce({
+          id: applicationId,
+          jobId,
+          status,
+          currentStageId: null,
+          assignedRecruiterId: null,
+        });
+        await expect(
+          service.updateApplicationStatus(accessToken, actorUserId, applicationId, {
+            status: ApplicationStatus.UNDER_REVIEW,
+          }),
+        ).rejects.toThrow(BadRequestException);
+      }
+
+      tx.application.findFirst = vi.fn().mockResolvedValueOnce({
+        id: applicationId,
+        jobId,
+        status: ApplicationStatus.OFFERED,
+        currentStageId: null,
+        assignedRecruiterId: null,
+      });
+      await expect(
+        service.updateApplicationStatus(accessToken, actorUserId, applicationId, {
+          status: ApplicationStatus.UNDER_REVIEW,
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("rejects invalid or cross-job stageId", async () => {
+      organizationClient.getMyOrganization.mockResolvedValue({
+        id: organizationId,
+        membership: { role: "OWNER", isActive: true },
+      });
+      tx.application.findFirst = vi.fn().mockResolvedValue({
+        id: applicationId,
+        jobId,
+        status: ApplicationStatus.SUBMITTED,
+        currentStageId: null,
+        assignedRecruiterId: null,
+      });
+      jobClient.getInternalJobStages = vi.fn().mockResolvedValue({
+        id: jobId,
+        organizationId,
+        status: "PUBLISHED",
+        hiringStages: [{ id: "other-job-stage", name: "Tech", sortOrder: 1 }],
+      });
+
+      await expect(
+        service.updateApplicationStatus(accessToken, actorUserId, applicationId, {
+          status: ApplicationStatus.UNDER_REVIEW,
+          stageId: "stage-not-in-job",
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(tx.application.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("allows RECRUITER to update assigned application and rejects unassigned", async () => {
+      organizationClient.getMyOrganization.mockResolvedValue({
+        id: organizationId,
+        membership: { role: "RECRUITER", isActive: true },
+      });
+      tx.application.findFirst = vi.fn().mockResolvedValueOnce({
+        id: applicationId,
+        jobId,
+        status: ApplicationStatus.SUBMITTED,
+        currentStageId: null,
+        assignedRecruiterId: "other-recruiter",
+      });
+
+      await expect(
+        service.updateApplicationStatus(accessToken, actorUserId, applicationId, {
+          status: ApplicationStatus.UNDER_REVIEW,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      tx.application.findFirst = vi.fn().mockResolvedValueOnce({
+        id: applicationId,
+        jobId,
+        status: ApplicationStatus.SUBMITTED,
+        currentStageId: null,
+        assignedRecruiterId: actorUserId,
+      });
+      tx.application.updateMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+      tx.application.findUniqueOrThrow = vi.fn().mockResolvedValueOnce({
+        id: applicationId,
+        status: ApplicationStatus.UNDER_REVIEW,
+        currentStageId: null,
+        updatedAt: new Date(),
+      });
+
+      const res = await service.updateApplicationStatus(
+        accessToken,
+        actorUserId,
+        applicationId,
+        { status: ApplicationStatus.UNDER_REVIEW },
+      );
+      expect(res.status).toBe(ApplicationStatus.UNDER_REVIEW);
+    });
+
+    it("throws ConflictException on concurrent status update without creating history", async () => {
+      organizationClient.getMyOrganization.mockResolvedValue({
+        id: organizationId,
+        membership: { role: "OWNER", isActive: true },
+      });
+      tx.application.findFirst = vi.fn().mockResolvedValue({
+        id: applicationId,
+        jobId,
+        status: ApplicationStatus.SUBMITTED,
+        currentStageId: null,
+        assignedRecruiterId: null,
+      });
+      tx.application.updateMany = vi.fn().mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.updateApplicationStatus(accessToken, actorUserId, applicationId, {
+          status: ApplicationStatus.UNDER_REVIEW,
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.applicationStatusHistory.create).not.toHaveBeenCalled();
+    });
+
+    it("validates stages for CLOSED and PAUSED jobs and preserves currentStageId when stageId is omitted", async () => {
+      organizationClient.getMyOrganization.mockResolvedValue({
+        id: organizationId,
+        membership: { role: "OWNER", isActive: true },
+      });
+
+      for (const jobStatus of ["CLOSED", "PAUSED"]) {
+        tx.application.findFirst = vi.fn().mockResolvedValueOnce({
+          id: applicationId,
+          jobId,
+          status: ApplicationStatus.SUBMITTED,
+          currentStageId: null,
+          assignedRecruiterId: null,
+        });
+        jobClient.getInternalJobStages = vi.fn().mockResolvedValueOnce({
+          id: jobId,
+          organizationId,
+          status: jobStatus,
+          hiringStages: [{ id: "stage-1", name: "Screening", sortOrder: 1 }],
+        });
+        tx.application.updateMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+        tx.application.findUniqueOrThrow = vi.fn().mockResolvedValueOnce({
+          id: applicationId,
+          status: ApplicationStatus.UNDER_REVIEW,
+          currentStageId: "stage-1",
+          updatedAt: new Date(),
+        });
+
+        const res = await service.updateApplicationStatus(
+          accessToken,
+          actorUserId,
+          applicationId,
+          { status: ApplicationStatus.UNDER_REVIEW, stageId: "stage-1" },
+        );
+        expect(res.currentStageId).toBe("stage-1");
+      }
+
+      // Omitting stageId preserves existing currentStageId
+      tx.application.findFirst = vi.fn().mockResolvedValueOnce({
+        id: applicationId,
+        jobId,
+        status: ApplicationStatus.UNDER_REVIEW,
+        currentStageId: "existing-stage",
+        assignedRecruiterId: null,
+      });
+      tx.application.updateMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+      tx.application.findUniqueOrThrow = vi.fn().mockResolvedValueOnce({
+        id: applicationId,
+        status: ApplicationStatus.SHORTLISTED,
+        currentStageId: "existing-stage",
+        updatedAt: new Date(),
+      });
+
+      const res = await service.updateApplicationStatus(
+        accessToken,
+        actorUserId,
+        applicationId,
+        { status: ApplicationStatus.SHORTLISTED },
+      );
+      expect(res.currentStageId).toBe("existing-stage");
+      expect(tx.applicationStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          fromStageId: "existing-stage",
+          toStageId: "existing-stage",
+        }),
+      });
+    });
+  });
+
+  describe("withdrawApplication", () => {
+    it("withdraws an eligible application, sets withdrawnAt, and records history", async () => {
+      for (const status of [
+        ApplicationStatus.SUBMITTED,
+        ApplicationStatus.UNDER_REVIEW,
+        ApplicationStatus.SHORTLISTED,
+        ApplicationStatus.INTERVIEW,
+        ApplicationStatus.OFFERED,
+      ]) {
+        tx.application.findUnique = vi.fn().mockResolvedValueOnce({
+          id: applicationId,
+          identityUserId: userId,
+          status,
+          currentStageId: "stage-1",
+        });
+        tx.application.updateMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+        tx.application.findUniqueOrThrow = vi.fn().mockResolvedValueOnce({
+          id: applicationId,
+          status: ApplicationStatus.WITHDRAWN,
+          withdrawnAt: new Date(),
+          updatedAt: new Date(),
+        });
+
+        const res = await service.withdrawApplication(
+          userId,
+          applicationId,
+          "Accepted another offer",
+        );
+        expect(res.status).toBe(ApplicationStatus.WITHDRAWN);
+        expect(res.withdrawnAt).toBeInstanceOf(Date);
+        expect(tx.applicationStatusHistory.create).toHaveBeenCalledWith({
+          data: {
+            applicationId,
+            fromStatus: status,
+            toStatus: ApplicationStatus.WITHDRAWN,
+            fromStageId: "stage-1",
+            toStageId: null,
+            changedByUserId: userId,
+            note: "Accepted another offer",
+          },
+        });
+      }
+    });
+
+    it("throws NotFoundException when application is missing or owned by another candidate", async () => {
+      tx.application.findUnique = vi.fn().mockResolvedValueOnce(null);
+      await expect(
+        service.withdrawApplication(userId, applicationId),
+      ).rejects.toThrow(NotFoundException);
+
+      tx.application.findUnique = vi.fn().mockResolvedValueOnce({
+        id: applicationId,
+        identityUserId: "other-user",
+        status: ApplicationStatus.SUBMITTED,
+        currentStageId: null,
+      });
+      await expect(
+        service.withdrawApplication(userId, applicationId),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it("rejects withdrawal for DRAFT, REJECTED, and already WITHDRAWN applications", async () => {
+      for (const status of [
+        ApplicationStatus.DRAFT,
+        ApplicationStatus.REJECTED,
+        ApplicationStatus.WITHDRAWN,
+      ]) {
+        tx.application.findUnique = vi.fn().mockResolvedValueOnce({
+          id: applicationId,
+          identityUserId: userId,
+          status,
+          currentStageId: null,
+        });
+        await expect(
+          service.withdrawApplication(userId, applicationId),
+        ).rejects.toThrow(BadRequestException);
+      }
+    });
+
+    it("throws ConflictException on concurrent withdrawal and rolls back if history creation fails", async () => {
+      tx.application.findUnique = vi.fn().mockResolvedValueOnce({
+        id: applicationId,
+        identityUserId: userId,
+        status: ApplicationStatus.SUBMITTED,
+        currentStageId: null,
+      });
+      tx.application.updateMany = vi.fn().mockResolvedValueOnce({ count: 0 });
+      await expect(
+        service.withdrawApplication(userId, applicationId),
+      ).rejects.toThrow(ConflictException);
+
+      tx.application.findUnique = vi.fn().mockResolvedValueOnce({
+        id: applicationId,
+        identityUserId: userId,
+        status: ApplicationStatus.SUBMITTED,
+        currentStageId: null,
+      });
+      tx.application.updateMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+      tx.applicationStatusHistory.create = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("History insert failed"));
+      await expect(
+        service.withdrawApplication(userId, applicationId),
+      ).rejects.toThrow("History insert failed");
+    });
+  });
+
   describe("getApplicationResumeDownloadUrl (Recruiter Authorization)", () => {
     const accessToken = "Bearer token";
 

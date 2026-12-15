@@ -45,15 +45,45 @@ export const CreateJobPage: React.FC = () => {
   const [categories, setCategories] = useState<JobCategory[]>([]);
   const [isLoadingJob, setIsLoadingJob] = useState(isEditMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [hasSubmitted, setHasSubmitted] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<JobFieldErrors>({});
   const [apiError, setApiError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const validationBanner =
+    hasSubmitted && Object.keys(fieldErrors).length > 0
+      ? 'Please fix the highlighted fields below before saving.'
+      : null;
 
   const clearFieldError = (field: string) => {
     setFieldErrors((prev) => {
       if (!prev[field]) return prev;
       const next = { ...prev };
       delete next[field];
+      return next;
+    });
+  };
+
+  const validateField = (field: string) => {
+    const errors = validateJobForm({
+      title,
+      categoryId,
+      summary,
+      description,
+      numberOfOpenings,
+      cities,
+      minExperience,
+      maxExperience,
+      minSalary,
+      maxSalary,
+    });
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      if (errors[field]) {
+        next[field] = errors[field];
+      } else {
+        delete next[field];
+      }
       return next;
     });
   };
@@ -66,7 +96,7 @@ export const CreateJobPage: React.FC = () => {
   const [department, setDepartment] = useState('');
   const [employmentType, setEmploymentType] = useState<EmploymentType>('FULL_TIME');
   const [workMode, setWorkMode] = useState<WorkMode>('HYBRID');
-  const [experienceLevel, setExperienceLevel] = useState<ExperienceLevel>('MID');
+  const [experienceLevel, setExperienceLevel] = useState<ExperienceLevel>('MID_LEVEL' as ExperienceLevel);
   const [minExperience, setMinExperience] = useState<string>('2');
   const [maxExperience, setMaxExperience] = useState<string>('5');
   const [numberOfOpenings, setNumberOfOpenings] = useState<string>('1');
@@ -294,6 +324,7 @@ export const CreateJobPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
+    setHasSubmitted(true);
 
     const errors = validateJobForm({
       title,
@@ -310,8 +341,15 @@ export const CreateJobPage: React.FC = () => {
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
-      setApiError('Please fix the highlighted fields below before saving.');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setApiError(null);
+      const firstKey = Object.keys(errors)[0];
+      const firstEl = document.getElementById(`job-field-${firstKey}`);
+      if (firstEl) {
+        firstEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        firstEl.focus();
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
       return;
     }
 
@@ -380,7 +418,7 @@ export const CreateJobPage: React.FC = () => {
 
   return (
     <JobsLayout>
-      <form onSubmit={handleSubmit} className="space-y-6 max-w-5xl mx-auto pb-12">
+      <form onSubmit={handleSubmit} noValidate className="space-y-6 max-w-5xl mx-auto pb-12">
         {/* Top Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -427,10 +465,10 @@ export const CreateJobPage: React.FC = () => {
           </div>
         </div>
 
-        {apiError && (
+        {(apiError || validationBanner) && (
           <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <span>{apiError}</span>
+            <span>{apiError ?? validationBanner}</span>
           </div>
         )}
 
@@ -451,27 +489,38 @@ export const CreateJobPage: React.FC = () => {
             <div>
               <label className={labelClass}>Job Title *</label>
               <input
+                id="job-field-title"
                 type="text"
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value);
                   clearFieldError('title');
                 }}
+                onBlur={() => validateField('title')}
                 placeholder="e.g. Senior Backend Engineer"
                 className={getInputClass(Boolean(fieldErrors.title))}
-                required
+                aria-invalid={Boolean(fieldErrors.title)}
+                aria-describedby={fieldErrors.title ? 'job-error-title' : undefined}
               />
-              <FieldError message={fieldErrors.title} />
+              <div id="job-error-title">
+                <FieldError message={fieldErrors.title} />
+              </div>
             </div>
 
             <div>
               <label className={labelClass}>Job Category *</label>
               {categories.length > 0 ? (
                 <select
+                  id="job-field-categoryId"
                   value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className={inputClass}
-                  required
+                  onChange={(e) => {
+                    setCategoryId(e.target.value);
+                    clearFieldError('categoryId');
+                  }}
+                  onBlur={() => validateField('categoryId')}
+                  className={getInputClass(Boolean(fieldErrors.categoryId))}
+                  aria-invalid={Boolean(fieldErrors.categoryId)}
+                  aria-describedby={fieldErrors.categoryId ? 'job-error-categoryId' : undefined}
                 >
                   {categories.map((cat) => (
                     <option key={cat.id} value={cat.id}>
@@ -481,14 +530,23 @@ export const CreateJobPage: React.FC = () => {
                 </select>
               ) : (
                 <input
+                  id="job-field-categoryId"
                   type="text"
                   value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
+                  onChange={(e) => {
+                    setCategoryId(e.target.value);
+                    clearFieldError('categoryId');
+                  }}
+                  onBlur={() => validateField('categoryId')}
                   placeholder="Category UUID"
-                  className={inputClass}
-                  required
+                  className={getInputClass(Boolean(fieldErrors.categoryId))}
+                  aria-invalid={Boolean(fieldErrors.categoryId)}
+                  aria-describedby={fieldErrors.categoryId ? 'job-error-categoryId' : undefined}
                 />
               )}
+              <div id="job-error-categoryId">
+                <FieldError message={fieldErrors.categoryId} />
+              </div>
             </div>
 
             <div>
@@ -505,13 +563,24 @@ export const CreateJobPage: React.FC = () => {
             <div>
               <label className={labelClass}>Number of Openings *</label>
               <input
+                id="job-field-numberOfOpenings"
                 type="number"
                 min={1}
                 value={numberOfOpenings}
-                onChange={(e) => setNumberOfOpenings(e.target.value)}
-                className={inputClass}
-                required
+                onChange={(e) => {
+                  setNumberOfOpenings(e.target.value);
+                  clearFieldError('numberOfOpenings');
+                }}
+                onBlur={() => validateField('numberOfOpenings')}
+                className={getInputClass(Boolean(fieldErrors.numberOfOpenings))}
+                aria-invalid={Boolean(fieldErrors.numberOfOpenings)}
+                aria-describedby={
+                  fieldErrors.numberOfOpenings ? 'job-error-numberOfOpenings' : undefined
+                }
               />
+              <div id="job-error-numberOfOpenings">
+                <FieldError message={fieldErrors.numberOfOpenings} />
+              </div>
             </div>
 
             <div>
@@ -549,8 +618,9 @@ export const CreateJobPage: React.FC = () => {
                 onChange={(e) => setExperienceLevel(e.target.value as ExperienceLevel)}
                 className={inputClass}
               >
-                <option value="ENTRY">Entry</option>
-                <option value="MID">Mid</option>
+                <option value="ENTRY_LEVEL">Entry Level</option>
+                <option value="JUNIOR">Junior</option>
+                <option value="MID_LEVEL">Mid Level</option>
                 <option value="SENIOR">Senior</option>
                 <option value="LEAD">Lead</option>
                 <option value="EXECUTIVE">Executive</option>
@@ -561,22 +631,50 @@ export const CreateJobPage: React.FC = () => {
               <div>
                 <label className={labelClass}>Min Exp (yrs)</label>
                 <input
+                  id="job-field-minExperience"
                   type="number"
                   min={0}
                   value={minExperience}
-                  onChange={(e) => setMinExperience(e.target.value)}
-                  className={inputClass}
+                  onChange={(e) => {
+                    setMinExperience(e.target.value);
+                    clearFieldError('minExperience');
+                  }}
+                  onBlur={() => validateField('minExperience')}
+                  className={getInputClass(Boolean(fieldErrors.minExperience))}
+                  aria-invalid={Boolean(fieldErrors.minExperience)}
+                  aria-describedby={
+                    fieldErrors.minExperience ? 'job-error-minExperience' : undefined
+                  }
                 />
+                <div id="job-error-minExperience">
+                  <FieldError message={fieldErrors.minExperience} />
+                </div>
               </div>
               <div>
                 <label className={labelClass}>Max Exp (yrs)</label>
                 <input
+                  id="job-field-maxExperience"
                   type="number"
                   min={0}
                   value={maxExperience}
-                  onChange={(e) => setMaxExperience(e.target.value)}
-                  className={inputClass}
+                  onChange={(e) => {
+                    setMaxExperience(e.target.value);
+                    clearFieldError('maxExperience');
+                    clearFieldError('minExperience');
+                  }}
+                  onBlur={() => {
+                    validateField('maxExperience');
+                    validateField('minExperience');
+                  }}
+                  className={getInputClass(Boolean(fieldErrors.maxExperience))}
+                  aria-invalid={Boolean(fieldErrors.maxExperience)}
+                  aria-describedby={
+                    fieldErrors.maxExperience ? 'job-error-maxExperience' : undefined
+                  }
                 />
+                <div id="job-error-maxExperience">
+                  <FieldError message={fieldErrors.maxExperience} />
+                </div>
               </div>
             </div>
           </div>
@@ -584,33 +682,45 @@ export const CreateJobPage: React.FC = () => {
           <div>
             <label className={labelClass}>Job Summary * (min 10 chars)</label>
             <input
+              id="job-field-summary"
               type="text"
               value={summary}
               onChange={(e) => {
                 setSummary(e.target.value);
                 clearFieldError('summary');
               }}
+              onBlur={() => validateField('summary')}
               placeholder="Brief 1-2 sentence overview of the role"
               className={getInputClass(Boolean(fieldErrors.summary))}
-              required
+              aria-invalid={Boolean(fieldErrors.summary)}
+              aria-describedby={fieldErrors.summary ? 'job-error-summary' : undefined}
             />
-            <FieldError message={fieldErrors.summary} />
+            <div id="job-error-summary">
+              <FieldError message={fieldErrors.summary} />
+            </div>
           </div>
 
           <div>
             <label className={labelClass}>Job Description * (min 20 chars)</label>
             <textarea
+              id="job-field-description"
               rows={4}
               value={description}
               onChange={(e) => {
                 setDescription(e.target.value);
                 clearFieldError('description');
               }}
+              onBlur={() => validateField('description')}
               placeholder="Detailed description of the role, team, and technical stack..."
               className={getInputClass(Boolean(fieldErrors.description))}
-              required
+              aria-invalid={Boolean(fieldErrors.description)}
+              aria-describedby={
+                fieldErrors.description ? 'job-error-description' : undefined
+              }
             />
-            <FieldError message={fieldErrors.description} />
+            <div id="job-error-description">
+              <FieldError message={fieldErrors.description} />
+            </div>
           </div>
 
           {/* Locations */}
@@ -618,6 +728,7 @@ export const CreateJobPage: React.FC = () => {
             <label className={labelClass}>Job Locations (Cities) *</label>
             <div className="flex gap-2">
               <input
+                id="job-field-cities"
                 type="text"
                 value={cityInput}
                 onChange={(e) => setCityInput(e.target.value)}
@@ -628,7 +739,9 @@ export const CreateJobPage: React.FC = () => {
                   }
                 }}
                 placeholder="e.g. Bengaluru"
-                className={inputClass}
+                className={getInputClass(Boolean(fieldErrors.cities))}
+                aria-invalid={Boolean(fieldErrors.cities)}
+                aria-describedby={fieldErrors.cities ? 'job-error-cities' : undefined}
               />
               <button
                 type="button"
@@ -637,6 +750,9 @@ export const CreateJobPage: React.FC = () => {
               >
                 Add City
               </button>
+            </div>
+            <div id="job-error-cities">
+              <FieldError message={fieldErrors.cities} />
             </div>
             {cities.length > 0 && (
               <div className="flex flex-wrap gap-2 mt-2.5">

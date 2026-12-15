@@ -5,6 +5,8 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Req,
@@ -41,6 +43,13 @@ export class OrganizationController {
       service: 'Organization Service',
       database: databaseConnected ? 'connected' : 'disconnected',
     };
+  }
+
+  @Get('public/:organizationId')
+  async getPublicOrganizationSummary(
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ) {
+    return this.organizationService.getPublicOrganizationSummary(organizationId);
   }
 
   @Post()

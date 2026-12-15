@@ -40,6 +40,15 @@ describe('CategoriesModule', () => {
     expect(guards).toEqual([JwtAuthGuard, SuperAdminGuard]);
   });
 
+  it('applies JwtAuthGuard and SuperAdminGuard on activate', () => {
+    const guards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      CategoriesController.prototype.activate,
+    );
+
+    expect(guards).toEqual([JwtAuthGuard, SuperAdminGuard]);
+  });
+
   it('findAllAdmin returns both active and inactive categories sorted by name', async () => {
     const allCategories = [
       { id: '1', name: 'Design', isActive: false },

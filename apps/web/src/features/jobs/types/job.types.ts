@@ -95,6 +95,7 @@ export interface JobScreeningQuestion {
 
 export interface JobRecord {
   id: string;
+  organizationId?: string;
   categoryId: string;
   category?: JobCategory | null;
   title: string;

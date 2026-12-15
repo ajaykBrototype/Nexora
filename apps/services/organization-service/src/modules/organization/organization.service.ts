@@ -35,6 +35,30 @@ export class OrganizationService {
     return true;
   }
 
+  async getPublicOrganizationSummary(organizationId: string) {
+    const organization = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        id: true,
+        displayName: true,
+        legalName: true,
+        industry: true,
+        logoUrl: true,
+      },
+    });
+
+    if (!organization) {
+      throw new NotFoundException('Organization not found');
+    }
+
+    return {
+      id: organization.id,
+      name: organization.displayName || organization.legalName,
+      industry: organization.industry,
+      logoUrl: organization.logoUrl,
+    };
+  }
+
   async getMyOrganization(organizationId: string) {
     const organization = await this.prisma.organization.findUnique({
       where: { id: organizationId },
