@@ -21,7 +21,18 @@ export const LoginPage: React.FC = () => {
   const dispatch = useAppDispatch();
   const locationState = location.state as { emailVerified?: boolean; email?: string; redirectTo?: string; from?: string } | undefined;
   const { isAuthenticated, user } = useAppSelector((state) => state.auth);
-  const [apiError, setApiError] = useState<string | null>(null);
+  const [apiError, setApiError] = useState<string | null>(() => {
+    try {
+      const msg = sessionStorage.getItem('nexora_deactivated_message');
+      if (msg) {
+        sessionStorage.removeItem('nexora_deactivated_message');
+        return msg;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // If already authenticated, redirect based on user account type and live organization status

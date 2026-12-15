@@ -33,14 +33,43 @@ async validate(payload: JwtPayload) {
       id: payload.sessionId,
       userId: payload.sub,
       revokedAt: null,
+    },
+    include: {
       user: {
-        isActive: true,
-        isVerified: true,
+        select: {
+          isActive: true,
+          isVerified: true,
+        },
       },
     },
   });
 
   if (!session) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { isActive: true },
+    });
+    if (user && !user.isActive) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: 'ACCOUNT_DEACTIVATED',
+        message:
+          'Your account has been deactivated by the platform administrator. Please contact support for assistance.',
+      });
+    }
+    throw new UnauthorizedException('Session is invalid or revoked');
+  }
+
+  if (!session.user.isActive) {
+    throw new UnauthorizedException({
+      statusCode: 401,
+      code: 'ACCOUNT_DEACTIVATED',
+      message:
+        'Your account has been deactivated by the platform administrator. Please contact support for assistance.',
+    });
+  }
+
+  if (!session.user.isVerified) {
     throw new UnauthorizedException('Session is invalid or revoked');
   }
 

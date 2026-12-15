@@ -71,6 +71,15 @@ async rotateRefreshToken(rawToken: string) {
 
   const { session } = existingToken;
 
+  if (!session.user.isActive) {
+    throw new UnauthorizedException({
+      statusCode: 401,
+      code: 'ACCOUNT_DEACTIVATED',
+      message:
+        'Your account has been deactivated by the platform administrator. Please contact support for assistance.',
+    });
+  }
+
   // Detect reuse of an already-revoked token
   if (existingToken.revokedAt) {
     await this.prisma.$transaction([
