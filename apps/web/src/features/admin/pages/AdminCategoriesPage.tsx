@@ -39,6 +39,7 @@ export const AdminCategoriesPage: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [confirmCategory, setConfirmCategory] = useState<AdminJobCategory | null>(null);
 
   const loadCategories = useCallback(async () => {
     setLoading(true);
@@ -117,11 +118,14 @@ export const AdminCategoriesPage: React.FC = () => {
     }
   };
 
-  const handleToggleActive = async (cat: AdminJobCategory) => {
-    const actionLabel = cat.isActive ? 'deactivate' : 'activate';
-    if (!window.confirm(`Are you sure you want to ${actionLabel} "${cat.name}"?`)) {
-      return;
-    }
+  const handleToggleActive = (cat: AdminJobCategory) => {
+    setConfirmCategory(cat);
+  };
+
+  const handleConfirmToggleActive = async () => {
+    if (!confirmCategory) return;
+    const cat = confirmCategory;
+    setConfirmCategory(null);
     setTogglingId(cat.id);
     setError(null);
     setSuccess(null);
@@ -325,6 +329,45 @@ export const AdminCategoriesPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Confirm Activate / Deactivate Modal */}
+      {confirmCategory && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-xl p-6 space-y-4">
+            <div className="space-y-1.5">
+              <h2 className="text-base font-bold text-slate-900">
+                {confirmCategory.isActive ? 'Deactivate Category' : 'Activate Category'}
+              </h2>
+              <p className="text-sm text-slate-600">
+                Are you sure you want to{' '}
+                <span className="font-semibold text-slate-900">
+                  {confirmCategory.isActive ? 'deactivate' : 'activate'}
+                </span>{' '}
+                "{confirmCategory.name}"?
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCategory(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmToggleActive()}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold text-white transition-colors ${
+                  confirmCategory.isActive
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-[#10B981] hover:bg-[#059669]'
+                }`}
+              >
+                {confirmCategory.isActive ? 'Deactivate' : 'Activate'}
+              </button>
+            </div>
           </div>
         </div>
       )}

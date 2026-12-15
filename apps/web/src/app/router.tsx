@@ -17,6 +17,7 @@ import { RecruiterApplicationsOverviewPage } from '@/features/jobs/pages/Recruit
 import { RecruiterJobApplicationsPage } from '@/features/jobs/pages/RecruiterJobApplicationsPage';
 import { RecruiterApplicationDetailPage } from '@/features/jobs/pages/RecruiterApplicationDetailPage';
 import { CompanyTeamPage } from '@/features/company/team/pages/CompanyTeamPage';
+import { RecruiterInvitationPage } from '@/features/company/team/pages/RecruiterInvitationPage';
 import { JobDetailsPage } from '@/features/jobs/pages/JobDetailsPage';
 import { CandidateDashboardPage } from '@/features/candidate/pages/CandidateDashboardPage';
 import { CandidateJobDetailsPage } from '@/features/candidate/pages/CandidateJobDetailsPage';
@@ -35,6 +36,7 @@ import { AdminLoginPage } from '@/features/admin/pages/AdminLoginPage';
 import { AdminDashboardPage } from '@/features/admin/pages/AdminDashboardPage';
 import { VerificationDashboardPage } from '@/features/admin/pages/VerificationDashboardPage';
 import { AdminCategoriesPage } from '@/features/admin/pages/AdminCategoriesPage';
+import { AdminUsersPage } from '@/features/admin/pages/AdminUsersPage';
 
 export const router = createBrowserRouter([
   {
@@ -70,6 +72,14 @@ export const router = createBrowserRouter([
     element: (
       <AdminRouteGuard>
         <AdminCategoriesPage />
+      </AdminRouteGuard>
+    ),
+  },
+  {
+    path: '/admin/users',
+    element: (
+      <AdminRouteGuard>
+        <AdminUsersPage />
       </AdminRouteGuard>
     ),
   },
@@ -180,6 +190,10 @@ export const router = createBrowserRouter([
         <RecruiterApplicationDetailPage />
       </CompanyRouteGuard>
     ),
+  },
+  {
+    path: '/company/invitations/accept',
+    element: <RecruiterInvitationPage />,
   },
   {
     path: '/company/team',

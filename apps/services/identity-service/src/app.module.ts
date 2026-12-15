@@ -6,6 +6,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { EmailModule } from './modules/email/email.module.js';
 import { InternalModule } from './modules/internal/internal.module.js';
+import { AdminUsersModule } from './modules/admin-users/admin-users.module.js';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { InternalModule } from './modules/internal/internal.module.js';
     AuthModule,
     EmailModule,
     InternalModule,
+    AdminUsersModule,
   ],
   controllers: [AppController],
   providers: [AppService],
