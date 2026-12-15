@@ -2,7 +2,10 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
-import { createServiceProxy } from './proxy/proxy.middleware.js';
+import {
+  createAccountStatusMiddleware,
+  createServiceProxy,
+} from './proxy/proxy.middleware.js';
 import { getProxyRoutes } from './proxy/proxy.routes.js';
 
 async function bootstrap() {
@@ -39,9 +42,16 @@ async function bootstrap() {
 
   const timeoutMs = Number(configService.get<string>('PROXY_TIMEOUT_MS')) || 30000;
   const routes = getProxyRoutes(configService);
+  const identityServiceUrl =
+    configService.get<string>('IDENTITY_SERVICE_URL') || 'http://localhost:3001';
+  const accountStatusMiddleware = createAccountStatusMiddleware(identityServiceUrl);
 
   for (const route of routes) {
-    app.use(route.prefix, createServiceProxy(route, timeoutMs));
+    if (route.prefix !== '/api/v1/auth') {
+      app.use(route.prefix, accountStatusMiddleware, createServiceProxy(route, timeoutMs));
+    } else {
+      app.use(route.prefix, createServiceProxy(route, timeoutMs));
+    }
     logger.log(`Mapped ${route.prefix}/* -> ${route.targetUrl} (${route.serviceName})`);
   }
 

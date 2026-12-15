@@ -45,6 +45,11 @@ export function getProxyRoutes(
       targetUrl: organizationServiceUrl,
     },
     {
+      prefix: '/api/v1/admin/users',
+      serviceName: 'identity-service',
+      targetUrl: identityServiceUrl,
+    },
+    {
       prefix: '/api/v1/admin',
       serviceName: 'organization-service',
       targetUrl: organizationServiceUrl,
