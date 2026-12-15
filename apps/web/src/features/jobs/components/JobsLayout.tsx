@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -11,6 +11,7 @@ import {
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { logoutUser } from '@/features/auth/authSlice';
 import { authApi } from '@/features/auth/api/auth.api';
+import { apiClient } from '@/services/api/axios';
 
 interface JobsLayoutProps {
   children: React.ReactNode;
@@ -21,6 +22,22 @@ export const JobsLayout: React.FC<JobsLayoutProps> = ({ children }) => {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const user = useAppSelector((state) => state.auth.user);
+  const [orgRole, setOrgRole] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get<{ membership?: { role?: string } }>('/organizations/me')
+      .then((res) => {
+        if (active) setOrgRole(res.data?.membership?.role ?? null);
+      })
+      .catch(() => {
+        // ignore
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleLogout = async () => {
     try {
@@ -33,28 +50,38 @@ export const JobsLayout: React.FC<JobsLayoutProps> = ({ children }) => {
     }
   };
 
-  const navItems = [
-    {
-      label: 'Dashboard',
-      path: '/company/dashboard',
-      icon: LayoutDashboard,
-    },
-    {
-      label: 'Jobs Management',
-      path: '/company/jobs',
-      icon: Briefcase,
-    },
-    {
-      label: 'Applications',
-      path: '/company/applications',
-      icon: Users,
-    },
-    {
-      label: 'Team Management',
-      path: '/company/team',
-      icon: Building2,
-    },
-  ];
+  const isRecruiter = orgRole === 'RECRUITER';
+
+  const navItems = isRecruiter
+    ? [
+        {
+          label: 'Assigned Jobs',
+          path: '/company/applications',
+          icon: Briefcase,
+        },
+      ]
+    : [
+        {
+          label: 'Dashboard',
+          path: '/company/dashboard',
+          icon: LayoutDashboard,
+        },
+        {
+          label: 'Jobs Management',
+          path: '/company/jobs',
+          icon: Briefcase,
+        },
+        {
+          label: 'Applications',
+          path: '/company/applications',
+          icon: Users,
+        },
+        {
+          label: 'Team Management',
+          path: '/company/team',
+          icon: Building2,
+        },
+      ];
 
   return (
     <div className="min-h-screen bg-[#10141D] text-slate-100 flex">

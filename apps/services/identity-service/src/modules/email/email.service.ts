@@ -119,4 +119,152 @@ export class EmailService implements OnModuleInit {
       );
     }
   }
+
+  private escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  private assertValidInviteUrl(inviteUrl: string): string {
+    let parsed: URL;
+    try {
+      parsed = new URL(inviteUrl);
+    } catch {
+      throw new InternalServerErrorException('Invalid invitation URL');
+    }
+
+    if (parsed.username || parsed.password) {
+      throw new InternalServerErrorException(
+        'Invitation URL must not contain credentials',
+      );
+    }
+
+    const rawFrontendUrl = process.env.FRONTEND_URL?.trim();
+    if (!rawFrontendUrl && process.env.NODE_ENV === 'production') {
+      throw new InternalServerErrorException(
+        'FRONTEND_URL must be configured in production',
+      );
+    }
+
+    const expectedFrontendUrl = (
+      rawFrontendUrl || 'http://localhost:5173'
+    ).replace(/\/+$/, '');
+
+    let expectedOrigin: string;
+    try {
+      expectedOrigin = new URL(expectedFrontendUrl).origin;
+    } catch {
+      throw new InternalServerErrorException(
+        'Invalid FRONTEND_URL configuration',
+      );
+    }
+
+    if (parsed.origin !== expectedOrigin) {
+      throw new InternalServerErrorException(
+        'Invitation URL origin does not match configured frontend origin',
+      );
+    }
+
+    return parsed.toString();
+  }
+
+  async sendRecruiterInvitationEmail(params: {
+    email: string;
+    name: string;
+    organizationName: string;
+    inviteUrl: string;
+  }): Promise<void> {
+    const safeUrl = this.assertValidInviteUrl(params.inviteUrl);
+    const safeName = this.escapeHtml(params.name.trim());
+    const safeOrgName = this.escapeHtml(params.organizationName.trim());
+
+    try {
+      await this.transporter.sendMail({
+        from: `"Nexora Security" <${process.env.MAIL_FROM ?? 'no-reply@nexora.local'}>`,
+        to: params.email,
+        subject: `You are invited to join ${params.organizationName.trim()} on Nexora`,
+        text: [
+          `Hi ${params.name.trim()},`,
+          '',
+          `You have been invited to join ${params.organizationName.trim()} as a Recruiter on Nexora.`,
+          '',
+          `Accept your invitation here: ${safeUrl}`,
+          '',
+          'This invitation expires in 7 days.',
+          'If you did not expect this invitation, you can safely ignore this email.',
+        ].join('\n'),
+        html: `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; padding: 32px; background: #0f1623; color: #e2e8f0; border-radius: 16px; border: 1px solid #1f293d;">
+            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 24px;">
+              <span style="display: inline-block; width: 32px; height: 32px; line-height: 32px; text-align: center; background: #10b981; color: #0b0f17; font-weight: 800; border-radius: 8px;">N</span>
+              <span style="font-size: 18px; font-weight: 700; color: #ffffff;">Nexora</span>
+            </div>
+            <h2 style="color: #ffffff; font-size: 20px; margin: 0 0 12px 0;">Recruiter Invitation</h2>
+            <p style="color: #94a3b8; font-size: 14px; line-height: 1.6; margin-bottom: 16px;">
+              Hi <strong style="color: #ffffff;">${safeName}</strong>,
+            </p>
+            <p style="color: #94a3b8; font-size: 14px; line-height: 1.6; margin-bottom: 24px;">
+              You have been invited to join <strong style="color: #ffffff;">${safeOrgName}</strong> as a <strong style="color: #10b981;">Recruiter</strong> on Nexora.
+            </p>
+            <div style="text-align: center; margin-bottom: 24px;">
+              <a href="${safeUrl}" style="display: inline-block; padding: 12px 28px; background: #10b981; color: #0b0f17; font-weight: 700; font-size: 14px; text-decoration: none; border-radius: 10px;">
+                Accept Invitation
+              </a>
+            </div>
+            <p style="color: #cbd5e1; font-size: 13px; line-height: 1.6; margin-bottom: 16px;">
+              This invitation expires in <strong style="color: #ffffff;">7 days</strong>.
+            </p>
+            <p style="color: #64748b; font-size: 12px; line-height: 1.5; border-top: 1px solid #1f293d; padding-top: 20px; margin-top: 24px;">
+              Security Notice: If you did not expect this invitation, you can safely ignore this email.
+            </p>
+          </div>
+        `,
+      });
+
+      this.logger.log(`Recruiter invitation email sent to ${params.email}`);
+    } catch (error) {
+      this.logger.error(
+        `Failed to send recruiter invitation email to ${params.email}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+
+      throw new InternalServerErrorException(
+        'Unable to send recruiter invitation email',
+      );
+    }
+  }
+
+  async sendRecruiterResponseEmail(params: {
+    adminEmail: string;
+    recruiterName: string;
+    recruiterEmail: string;
+    organizationName: string;
+    decision: 'ACCEPTED' | 'DECLINED';
+  }): Promise<void> {
+    const actionText =
+      params.decision === 'ACCEPTED' ? 'accepted' : 'declined';
+    try {
+      await this.transporter.sendMail({
+        from: process.env.SMTP_FROM,
+        to: params.adminEmail,
+        subject: `Recruiter invitation ${actionText} — ${params.organizationName}`,
+        text: `${params.recruiterName} (${params.recruiterEmail}) has ${actionText} your recruiter invitation to ${params.organizationName}.`,
+      });
+      this.logger.log(
+        `Recruiter response (${params.decision}) notification sent to ${params.adminEmail}`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to send recruiter response notification to ${params.adminEmail}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+      throw new InternalServerErrorException(
+        'Unable to send recruiter response notification email',
+      );
+    }
+  }
 }

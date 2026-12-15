@@ -59,15 +59,51 @@ export class OrganizationClientService {
 
     if (
       !organization.id ||
-      organization.membership?.role !== 'OWNER' ||
+      !['OWNER', 'ADMIN', 'RECRUITER'].includes(
+        organization.membership?.role ?? '',
+      ) ||
       organization.membership?.isActive !== true ||
       organization.status !== 'APPROVED'
     ) {
       throw new ForbiddenException(
-        'Only an active Owner of an approved organization can create jobs',
+        'Only an active member of an approved organization can access jobs',
       );
     }
 
     return organization;
+  }
+
+  async getAssignedJobIds(
+    organizationId: string,
+    recruiterId: string,
+  ): Promise<string[]> {
+    const baseUrl = (
+      process.env.APPLICATION_SERVICE_URL ?? 'http://localhost:3005'
+    ).replace(/\/+$/, '');
+    const secret = process.env.INTERNAL_SERVICE_SECRET?.trim();
+    if (!secret) {
+      throw new BadGatewayException(
+        'Internal service authentication is not configured',
+      );
+    }
+
+    const res = await fetch(
+      `${baseUrl}/api/v1/applications/internal/recruiter/${recruiterId}/job-ids?organizationId=${encodeURIComponent(organizationId)}`,
+      {
+        headers: {
+          Accept: 'application/json',
+          'x-internal-service-secret': secret,
+        },
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+
+    if (!res.ok) {
+      throw new BadGatewayException(
+        'Unable to verify recruiter job assignments',
+      );
+    }
+
+    return (await res.json()) as string[];
   }
 }

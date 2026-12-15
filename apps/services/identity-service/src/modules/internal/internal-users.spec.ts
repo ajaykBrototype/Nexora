@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  InternalServerErrorException,
   UnauthorizedException,
   ValidationPipe,
   type ExecutionContext,
@@ -8,7 +9,10 @@ import type { ConfigService } from "@nestjs/config";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaService } from "../../database/prisma.service.js";
 import { InternalServiceGuard } from "../auth/guards/internal-service.guard.js";
+import { EmailService } from "../email/email.service.js";
 import { BatchUsersDto } from "./dto/batch-users.dto.js";
+import { SendRecruiterInviteDto } from "./dto/send-recruiter-invite.dto.js";
+import { InternalUsersController } from "./internal-users.controller.js";
 import { InternalUsersService } from "./internal-users.service.js";
 
 describe("Identity Service Internal API", () => {
@@ -145,6 +149,140 @@ describe("Identity Service Internal API", () => {
       ]);
 
       expect(result).toEqual({ users: [] });
+    });
+  });
+
+  describe("SendRecruiterInviteDto & InternalUsersController.sendRecruiterInvite", () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    });
+
+    it("accepts a valid recruiter invitation email request", async () => {
+      const dto = await pipe.transform(
+        {
+          email: "recruiter@example.com",
+          name: "Priya Nair",
+          organizationName: "Nexora Corp",
+          inviteUrl: "http://localhost:5173/company/invitations/accept?token=abc",
+        },
+        { type: "body", metatype: SendRecruiterInviteDto },
+      );
+      expect(dto.email).toBe("recruiter@example.com");
+    });
+
+    it("rejects missing/invalid email, missing name/organizationName, and invalid inviteUrl", async () => {
+      await expect(
+        pipe.transform(
+          {
+            email: "not-an-email",
+            name: "Priya",
+            organizationName: "Nexora",
+            inviteUrl: "http://localhost:5173/accept?token=abc",
+          },
+          { type: "body", metatype: SendRecruiterInviteDto },
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        pipe.transform(
+          {
+            email: "recruiter@example.com",
+            name: "",
+            organizationName: "Nexora",
+            inviteUrl: "http://localhost:5173/accept?token=abc",
+          },
+          { type: "body", metatype: SendRecruiterInviteDto },
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        pipe.transform(
+          {
+            email: "recruiter@example.com",
+            name: "Priya",
+            organizationName: "",
+            inviteUrl: "http://localhost:5173/accept?token=abc",
+          },
+          { type: "body", metatype: SendRecruiterInviteDto },
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        pipe.transform(
+          {
+            email: "recruiter@example.com",
+            name: "Priya",
+            organizationName: "Nexora",
+            inviteUrl: "not-a-url",
+          },
+          { type: "body", metatype: SendRecruiterInviteDto },
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("sends recruiter invitation email through EmailService and propagates failures", async () => {
+      const emailService = {
+        sendRecruiterInvitationEmail: vi.fn().mockResolvedValue(undefined),
+      };
+      const controller = new InternalUsersController(
+        {} as unknown as InternalUsersService,
+        emailService as unknown as EmailService,
+      );
+
+      const payload = {
+        email: "recruiter@example.com",
+        name: "Priya Nair",
+        organizationName: "Nexora Corp",
+        inviteUrl: "http://localhost:5173/company/invitations/accept?token=abc",
+      };
+
+      const res = await controller.sendRecruiterInvite(payload);
+      expect(emailService.sendRecruiterInvitationEmail).toHaveBeenCalledWith(
+        payload,
+      );
+      expect(res).toEqual({ sent: true });
+
+      emailService.sendRecruiterInvitationEmail.mockRejectedValueOnce(
+        new InternalServerErrorException("Unable to send recruiter invitation email"),
+      );
+      await expect(controller.sendRecruiterInvite(payload)).rejects.toThrow(
+        InternalServerErrorException,
+      );
+    });
+
+    it("rejects inviteUrl containing credentials or invalid FRONTEND_URL", async () => {
+      const emailService = new EmailService();
+      await expect(
+        emailService.sendRecruiterInvitationEmail({
+          email: "recruiter@example.com",
+          name: "Priya",
+          organizationName: "Nexora",
+          inviteUrl:
+            "http://user:pass@localhost:5173/company/invitations/accept?token=abc",
+        }),
+      ).rejects.toThrow("Invitation URL must not contain credentials");
+
+      const prevUrl = process.env.FRONTEND_URL;
+      process.env.FRONTEND_URL = "not-a-valid-url";
+      try {
+        await expect(
+          emailService.sendRecruiterInvitationEmail({
+            email: "recruiter@example.com",
+            name: "Priya",
+            organizationName: "Nexora",
+            inviteUrl:
+              "http://localhost:5173/company/invitations/accept?token=abc",
+          }),
+        ).rejects.toThrow("Invalid FRONTEND_URL configuration");
+      } finally {
+        if (prevUrl === undefined) {
+          delete process.env.FRONTEND_URL;
+        } else {
+          process.env.FRONTEND_URL = prevUrl;
+        }
+      }
     });
   });
 });

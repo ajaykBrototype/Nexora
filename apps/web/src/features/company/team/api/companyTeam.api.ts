@@ -16,8 +16,23 @@ export interface CompanyTeamMember {
 export type TeamInvitationStatus =
   | 'PENDING'
   | 'ACCEPTED'
+  | 'DECLINED'
   | 'REVOKED'
   | 'EXPIRED';
+
+export interface RecruiterInvitationDetails {
+  organizationName: string;
+  email: string;
+  status: TeamInvitationStatus | string;
+  expiresAt: string;
+}
+
+export interface AcceptRecruiterInvitationResponse {
+  organizationId: string;
+  organizationName: string;
+  role: string;
+  status: string;
+}
 
 export interface CompanyTeamInvitation {
   id: string;
@@ -67,6 +82,43 @@ export const companyTeamApi = {
 
   async revokeInvitation(invitationId: string): Promise<void> {
     await apiClient.delete(`/organizations/team/invitations/${invitationId}`);
+  },
+
+  async getInvitationDetails(token: string): Promise<RecruiterInvitationDetails> {
+    const { data } = await apiClient.get<RecruiterInvitationDetails>(
+      '/organizations/team/invitations/details',
+      { params: { token } },
+    );
+    return data;
+  },
+
+  async acceptInvitation(
+    token: string,
+  ): Promise<AcceptRecruiterInvitationResponse> {
+    const { data } = await apiClient.post<AcceptRecruiterInvitationResponse>(
+      '/organizations/team/invitations/accept',
+      { token },
+    );
+    return data;
+  },
+
+  async acceptInvitationWithPassword(
+    token: string,
+    password: string,
+  ): Promise<AcceptRecruiterInvitationResponse> {
+    const { data } = await apiClient.post<AcceptRecruiterInvitationResponse>(
+      '/organizations/team/invitations/accept-with-password',
+      { token, password },
+    );
+    return data;
+  },
+
+  async declineInvitation(token: string): Promise<{ status: string }> {
+    const { data } = await apiClient.post<{ status: string }>(
+      '/organizations/team/invitations/decline',
+      { token },
+    );
+    return data;
   },
 
   async suspendMember(memberId: string): Promise<CompanyTeamMember> {

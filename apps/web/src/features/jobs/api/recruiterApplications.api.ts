@@ -56,6 +56,7 @@ export interface RecruiterJobApplicationItem {
   candidateProfileId: string;
   identityUserId: string;
   resumeFileName?: string | null;
+  assignedRecruiterId?: string | null;
   status: RecruiterApplicationStatus | string;
   submittedAt?: string | null;
   createdAt: string;
@@ -114,6 +115,17 @@ export const recruiterApplicationsApi = {
     const { data } = await apiClient.get<RecruiterJobApplicationItem[]>(
       `/applications/job/${jobId}`,
     );
+    return data;
+  },
+
+  async assignRecruiter(
+    applicationId: string,
+    recruiterId: string | null,
+  ): Promise<{ id: string; assignedRecruiterId: string | null }> {
+    const { data } = await apiClient.patch<{
+      id: string;
+      assignedRecruiterId: string | null;
+    }>(`/applications/${applicationId}/assign-recruiter`, { recruiterId });
     return data;
   },
 

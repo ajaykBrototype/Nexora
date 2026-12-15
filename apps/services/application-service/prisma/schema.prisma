@@ -31,6 +31,7 @@ model Application {
   coverLetter            String?           @db.Text
   status                 ApplicationStatus @default(DRAFT)
   currentStageId         String?           @db.Uuid
+  assignedRecruiterId    String?           @db.Uuid
   submittedAt            DateTime?
   withdrawnAt            DateTime?
   createdAt              DateTime          @default(now())
@@ -42,6 +43,7 @@ model Application {
   @@unique([jobId, candidateProfileId])
   @@index([jobId, status])
   @@index([organizationId, status])
+  @@index([organizationId, assignedRecruiterId])
   @@index([candidateProfileId, status])
   @@map("applications")
 }

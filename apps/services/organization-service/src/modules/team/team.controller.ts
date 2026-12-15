@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Req,
   UseGuards,
@@ -42,24 +43,63 @@ export class TeamController {
     );
   }
 
+  @Get('members')
+  listMembers(@Req() req: RequestWithOrganizationContext) {
+    return this.teamService.listMembers(req.organizationId!);
+  }
+
+  @Patch('members/:memberId/suspend')
+  suspendMember(
+    @Req() req: RequestWithOrganizationContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+  ) {
+    return this.teamService.suspendMember(
+      req.organizationId!,
+      user.userId,
+      memberId,
+    );
+  }
+
+  @Patch('members/:memberId/reactivate')
+  reactivateMember(
+    @Req() req: RequestWithOrganizationContext,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+  ) {
+    return this.teamService.reactivateMember(req.organizationId!, memberId);
+  }
+
+  @Delete('members/:memberId')
+  removeMember(
+    @Req() req: RequestWithOrganizationContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+  ) {
+    return this.teamService.removeMember(
+      req.organizationId!,
+      user.userId,
+      memberId,
+    );
+  }
+
   @Get('invitations')
   listInvitations(@Req() req: RequestWithOrganizationContext) {
     return this.teamService.listInvitations(req.organizationId!);
   }
 
-  @Post('invitations/:id/resend')
+  @Post('invitations/:invitationId/resend')
   resendInvitation(
     @Req() req: RequestWithOrganizationContext,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('invitationId', ParseUUIDPipe) invitationId: string,
   ) {
-    return this.teamService.resendInvitation(req.organizationId!, id);
+    return this.teamService.resendInvitation(req.organizationId!, invitationId);
   }
 
-  @Delete('invitations/:id')
+  @Delete('invitations/:invitationId')
   revokeInvitation(
     @Req() req: RequestWithOrganizationContext,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('invitationId', ParseUUIDPipe) invitationId: string,
   ) {
-    return this.teamService.revokeInvitation(req.organizationId!, id);
+    return this.teamService.revokeInvitation(req.organizationId!, invitationId);
   }
 }

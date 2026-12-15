@@ -259,13 +259,32 @@ export class JobsService {
     });
   }
 
-  async findCompanyJobs(organizationId: string, query: JobQueryDto) {
+  async findCompanyJobs(
+    organizationId: string,
+    query: JobQueryDto,
+    allowedJobIds?: string[],
+  ) {
+    if (allowedJobIds && allowedJobIds.length === 0) {
+      const page = query.page ?? 1;
+      const limit = query.limit ?? 10;
+      return {
+        data: [],
+        meta: {
+          total: 0,
+          page,
+          limit,
+          totalPages: 0,
+        },
+      };
+    }
+
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const skip = (page - 1) * limit;
 
     const where: Prisma.JobWhereInput = {
       organizationId,
+      ...(allowedJobIds ? { id: { in: allowedJobIds } } : {}),
     };
 
     if (query.status) {
@@ -318,7 +337,15 @@ export class JobsService {
     };
   }
 
-  async findCompanyJobById(organizationId: string, jobId: string) {
+  async findCompanyJobById(
+    organizationId: string,
+    jobId: string,
+    allowedJobIds?: string[],
+  ) {
+    if (allowedJobIds && !allowedJobIds.includes(jobId)) {
+      throw new NotFoundException('Job not found');
+    }
+
     const job = await this.prisma.job.findFirst({
       where: {
         id: jobId,
@@ -613,6 +640,15 @@ export class JobsService {
     if (!job.locations || job.locations.length === 0) {
       throw new BadRequestException(
         'Job must have at least one location before publishing',
+      );
+    }
+
+    if (
+      job.applicationDeadline &&
+      new Date(job.applicationDeadline).getTime() <= Date.now()
+    ) {
+      throw new BadRequestException(
+        'Cannot publish a job with an application deadline in the past',
       );
     }
 

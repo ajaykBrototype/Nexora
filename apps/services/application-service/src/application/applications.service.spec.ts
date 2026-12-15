@@ -776,6 +776,7 @@ describe("ApplicationsService", () => {
           candidateProfileId: true,
           identityUserId: true,
           resumeFileName: true,
+          assignedRecruiterId: true,
           status: true,
           submittedAt: true,
           createdAt: true,

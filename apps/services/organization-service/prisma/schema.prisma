@@ -38,8 +38,16 @@ enum OrganizationMemberRole {
 enum OrganizationInvitationStatus {
   PENDING
   ACCEPTED
+  DECLINED
   REVOKED
   EXPIRED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
 }
 
 enum OrganizationDocumentType {
@@ -227,6 +235,32 @@ model OrganizationInvitation {
 
   @@index([organizationId, status])
   @@index([organizationId, email])
+  outboxEvents RecruiterInviteOutbox[]
+
   @@index([email, status])
   @@map("organization_invitations")
+}
+
+model RecruiterInviteOutbox {
+  id               String       @id @default(uuid()) @db.Uuid
+  invitationId     String       @map("invitation_id") @db.Uuid
+  organizationId   String       @map("organization_id") @db.Uuid
+  tokenHash        String       @map("token_hash") @db.VarChar(64)
+  recipientEmail   String       @map("recipient_email") @db.VarChar(255)
+  recipientName    String       @map("recipient_name") @db.VarChar(160)
+  organizationName String       @map("organization_name") @db.VarChar(255)
+  encryptedPayload String       @map("encrypted_payload") @db.Text
+  status           OutboxStatus @default(PENDING)
+  attemptCount     Int          @default(0) @map("attempt_count")
+  nextRetryAt      DateTime     @default(now()) @map("next_retry_at") @db.Timestamptz(3)
+  lastError        String?      @map("last_error") @db.Text
+  sentAt           DateTime?    @map("sent_at") @db.Timestamptz(3)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  invitation OrganizationInvitation @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRetryAt])
+  @@index([invitationId, status])
+  @@map("recruiter_invite_outbox")
 }

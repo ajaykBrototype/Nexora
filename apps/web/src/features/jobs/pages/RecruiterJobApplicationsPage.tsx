@@ -23,6 +23,10 @@ import {
   type RecruiterApplicationStatus,
   type RecruiterJobApplicationItem,
 } from '../api/recruiterApplications.api';
+import {
+  companyTeamApi,
+  type CompanyTeamMember,
+} from '@/features/company/team/api/companyTeam.api';
 import type { JobRecord } from '../types/job.types';
 
 const STATUS_FILTERS: Array<'ALL' | RecruiterApplicationStatus> = [
@@ -128,6 +132,48 @@ export const RecruiterJobApplicationsPage: React.FC = () => {
   const clearFilters = () => {
     setSearch('');
     setStatusFilter('ALL');
+  };
+
+  const [recruiters, setRecruiters] = useState<CompanyTeamMember[]>([]);
+  const [assigningId, setAssigningId] = useState<string | null>(null);
+
+  useEffect(() => {
+    companyTeamApi
+      .listMembers()
+      .then((members) => {
+        setRecruiters(
+          members.filter(
+            (m) => m.role === 'RECRUITER' && m.status === 'ACTIVE',
+          ),
+        );
+      })
+      .catch(() => {
+        // Non-owners (e.g. recruiters) cannot list team members
+      });
+  }, []);
+
+  const handleAssignRecruiter = async (
+    applicationId: string,
+    recruiterId: string,
+  ) => {
+    setAssigningId(applicationId);
+    try {
+      const updated = await recruiterApplicationsApi.assignRecruiter(
+        applicationId,
+        recruiterId || null,
+      );
+      setApplications((prev) =>
+        prev.map((item) =>
+          item.id === applicationId
+            ? { ...item, assignedRecruiterId: updated.assignedRecruiterId }
+            : item,
+        ),
+      );
+    } catch {
+      // Keep existing state on failure
+    } finally {
+      setAssigningId(null);
+    }
   };
 
   return (
@@ -361,14 +407,35 @@ export const RecruiterJobApplicationsPage: React.FC = () => {
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/company/applications/${app.id}`)}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0D14] text-xs font-semibold transition-colors shrink-0 self-start"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    View Application
-                  </button>
+                  <div className="flex flex-col items-end gap-2 shrink-0 self-start">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/company/applications/${app.id}`)}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0D14] text-xs font-semibold transition-colors"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      View Application
+                    </button>
+
+                    {recruiters.length > 0 && (
+                      <select
+                        aria-label="Assign Recruiter"
+                        disabled={assigningId === app.id}
+                        value={app.assignedRecruiterId ?? ''}
+                        onChange={(e) =>
+                          void handleAssignRecruiter(app.id, e.target.value)
+                        }
+                        className="px-3 py-1.5 rounded-xl bg-[#10141D] border border-slate-700/80 text-xs text-slate-200 focus:outline-none focus:border-[#10B981] disabled:opacity-50"
+                      >
+                        <option value="">Assign Recruiter...</option>
+                        {recruiters.map((r) => (
+                          <option key={r.id} value={r.identityUserId}>
+                            {r.name || r.email}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 </div>
               );
             })}

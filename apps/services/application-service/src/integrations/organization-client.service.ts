@@ -10,6 +10,10 @@ import { ConfigService } from "@nestjs/config";
 
 export interface OrganizationMeResponse {
   id: string;
+  membership?: {
+    role?: string;
+    isActive?: boolean;
+  };
 }
 
 @Injectable()

@@ -62,7 +62,19 @@ export class JobsController {
     const organization =
       await this.organizationClient.getMyOrganization(authorization);
 
-    return this.jobsService.findCompanyJobs(organization.id, query);
+    const allowedJobIds =
+      organization.membership?.role === 'RECRUITER'
+        ? await this.organizationClient.getAssignedJobIds(
+            organization.id,
+            req.user.userId,
+          )
+        : undefined;
+
+    return this.jobsService.findCompanyJobs(
+      organization.id,
+      query,
+      allowedJobIds,
+    );
   }
 
   @Get(':jobId')
@@ -80,7 +92,19 @@ export class JobsController {
     const organization =
       await this.organizationClient.getMyOrganization(authorization);
 
-    return this.jobsService.findCompanyJobById(organization.id, jobId);
+    const allowedJobIds =
+      organization.membership?.role === 'RECRUITER'
+        ? await this.organizationClient.getAssignedJobIds(
+            organization.id,
+            req.user.userId,
+          )
+        : undefined;
+
+    return this.jobsService.findCompanyJobById(
+      organization.id,
+      jobId,
+      allowedJobIds,
+    );
   }
 
   @Post()

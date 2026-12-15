@@ -2,6 +2,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -421,14 +422,73 @@ export class ApplicationsService {
     });
   }
 
-  async getApplicationsForJob(accessToken: string, jobId: string) {
+  async getAssignedJobIdsForRecruiter(
+    organizationId: string,
+    recruiterId: string,
+  ): Promise<string[]> {
+    const rows = await this.prisma.application.findMany({
+      where: {
+        organizationId,
+        assignedRecruiterId: recruiterId,
+        status: { not: ApplicationStatus.DRAFT },
+      },
+      select: { jobId: true },
+      distinct: ["jobId"],
+    });
+    return rows.map((r) => r.jobId);
+  }
+
+  async assignRecruiter(
+    accessToken: string,
+    applicationId: string,
+    recruiterId: string | null,
+  ) {
     const organization =
       await this.organizationClient.getMyOrganization(accessToken);
+
+    if (organization.membership?.role === "RECRUITER") {
+      throw new ForbiddenException(
+        "Recruiters are not permitted to assign applications",
+      );
+    }
+
+    const existing = await this.prisma.application.findFirst({
+      where: {
+        id: applicationId,
+        organizationId: organization.id,
+        status: { not: ApplicationStatus.DRAFT },
+      },
+      select: { id: true },
+    });
+
+    if (!existing) {
+      throw new NotFoundException("Application not found");
+    }
+
+    return this.prisma.application.update({
+      where: { id: existing.id },
+      data: { assignedRecruiterId: recruiterId },
+      select: {
+        id: true,
+        assignedRecruiterId: true,
+      },
+    });
+  }
+
+  async getApplicationsForJob(
+    accessToken: string,
+    jobId: string,
+    userId?: string,
+  ) {
+    const organization =
+      await this.organizationClient.getMyOrganization(accessToken);
+    const isRecruiter = organization.membership?.role === "RECRUITER";
 
     const applications = await this.prisma.application.findMany({
       where: {
         jobId,
         organizationId: organization.id,
+        ...(isRecruiter && userId ? { assignedRecruiterId: userId } : {}),
         status: {
           not: ApplicationStatus.DRAFT,
         },
@@ -440,6 +500,7 @@ export class ApplicationsService {
         candidateProfileId: true,
         identityUserId: true,
         resumeFileName: true,
+        assignedRecruiterId: true,
         status: true,
         submittedAt: true,
         createdAt: true,
@@ -492,14 +553,17 @@ export class ApplicationsService {
   async getApplicationForRecruiter(
     accessToken: string,
     applicationId: string,
+    userId?: string,
   ) {
     const organization =
       await this.organizationClient.getMyOrganization(accessToken);
+    const isRecruiter = organization.membership?.role === "RECRUITER";
 
     const application = await this.prisma.application.findFirst({
       where: {
         id: applicationId,
         organizationId: organization.id,
+        ...(isRecruiter && userId ? { assignedRecruiterId: userId } : {}),
         status: {
           not: ApplicationStatus.DRAFT,
         },

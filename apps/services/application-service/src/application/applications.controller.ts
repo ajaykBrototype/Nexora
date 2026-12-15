@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import type { Request } from "express";
 import { ApplicationsService } from "./applications.service.js";
+import { AssignRecruiterDto } from "./dto/assign-recruiter.dto.js";
 import { CreateApplicationDto } from "./dto/create-application.dto.js";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard.js";
 import { CandidateRoleGuard } from "../auth/guards/candidate-role.guard.js";
@@ -98,6 +99,7 @@ getApplicationsForJob(
   return this.applicationsService.getApplicationsForJob(
     request.headers.authorization ?? "",
     jobId,
+    request.user.userId,
   );
 }
 
@@ -113,6 +115,20 @@ getApplicationResumeDownloadUrl(
   );
 }
 
+@Patch(":applicationId/assign-recruiter")
+@UseGuards(CompanyUserGuard)
+assignRecruiter(
+  @Req() request: AuthenticatedRequest,
+  @Param("applicationId") applicationId: string,
+  @Body() dto: AssignRecruiterDto,
+) {
+  return this.applicationsService.assignRecruiter(
+    request.headers.authorization ?? "",
+    applicationId,
+    dto.recruiterId ?? null,
+  );
+}
+
 @Get(":applicationId")
 @UseGuards(CompanyUserGuard)
 getApplicationForRecruiter(
@@ -122,6 +138,7 @@ getApplicationForRecruiter(
   return this.applicationsService.getApplicationForRecruiter(
     request.headers.authorization ?? "",
     applicationId,
+    request.user.userId,
   );
 }
 }
